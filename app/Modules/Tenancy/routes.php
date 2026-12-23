@@ -1,5 +1,6 @@
 <?php
 
+use App\Modules\Tenancy\Http\Controllers\ApiClientController;
 use App\Modules\Tenancy\Http\Controllers\MemberController;
 use App\Modules\Tenancy\Http\Controllers\TenantController;
 use Illuminate\Support\Facades\Route;
@@ -26,4 +27,13 @@ Route::middleware(['principal', 'tenant'])->prefix('tenants/{tenant}')->whereUui
         ->only(['store', 'update', 'destroy'])
         ->whereUuid('member')
         ->middleware(CheckToken::using('members:write'));
+
+    Route::get('api-clients', [ApiClientController::class, 'index'])
+        ->middleware(CheckToken::using('clients:read'))
+        ->name('api-clients.index');
+    Route::apiResource('api-clients', ApiClientController::class)
+        ->only(['store', 'destroy'])
+        ->parameters(['api-clients' => 'apiClient'])
+        ->whereUuid('apiClient')
+        ->middleware(CheckToken::using('clients:write'));
 });

@@ -3,11 +3,13 @@
 use App\Http\Middleware\HandleAppearance;
 use App\Http\Middleware\HandleInertiaRequests;
 use App\Modules\Identity\Http\Middleware\AuthenticatePrincipal;
+use App\Modules\Tenancy\Http\Middleware\EstablishTenantContext;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Middleware\AddLinkHeadersForPreloadedAssets;
 use Illuminate\Http\Request;
+use Illuminate\Routing\Middleware\SubstituteBindings;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
@@ -20,7 +22,12 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->alias([
             'principal' => AuthenticatePrincipal::class,
+            'tenant' => EstablishTenantContext::class,
         ]);
+
+        // Route models can only be found once the tenant is known.
+        $middleware->prependToPriorityList(before: SubstituteBindings::class, prepend: AuthenticatePrincipal::class);
+        $middleware->prependToPriorityList(before: SubstituteBindings::class, prepend: EstablishTenantContext::class);
 
         $middleware->encryptCookies(except: ['appearance', 'sidebar_state']);
 

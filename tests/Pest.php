@@ -12,8 +12,12 @@ use App\Modules\Tenancy\Models\Tenant;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Once;
+use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use Laravel\Passport\ClientRepository;
+use RdKafka\Conf;
+use RdKafka\KafkaConsumer;
+use RdKafka\TopicPartition;
 use Tests\RefreshTenantDatabase;
 use Tests\TestCase;
 
@@ -70,6 +74,45 @@ function recordedEvents(Tenant $tenant): array
     return inTenant($tenant, fn () => DB::table('outbox')->orderBy('id')->pluck('payload'))
         ->map(fn (string $payload) => json_decode($payload, true, flags: JSON_THROW_ON_ERROR))
         ->all();
+}
+
+/**
+ * Read a whole Kafka topic from the start, in order within each partition.
+ *
+ * @return list<array{key: string|null, body: mixed}>
+ */
+function kafkaMessages(string $topic): array
+{
+    $conf = new Conf;
+    $conf->set('metadata.broker.list', config('kafka.connections.default.brokers'));
+    $conf->set('group.id', 'tests.'.Str::uuid());
+    $conf->set('enable.partition.eof', 'true');
+
+    $consumer = new KafkaConsumer($conf);
+    $partitions = [];
+
+    foreach ($consumer->getMetadata(false, $consumer->newTopic($topic), 10_000)->getTopics() as $metadata) {
+        foreach ($metadata->getPartitions() as $partition) {
+            $partitions[] = new TopicPartition($topic, $partition->getId(), RD_KAFKA_OFFSET_BEGINNING);
+        }
+    }
+
+    $consumer->assign($partitions);
+    $messages = [];
+    $unfinished = count($partitions);
+    $deadline = now()->addSeconds(15);
+
+    while ($unfinished > 0) {
+        $message = $consumer->consume(1000);
+
+        match ($message->err) {
+            RD_KAFKA_RESP_ERR_NO_ERROR => $messages[] = ['key' => $message->key, 'body' => json_decode($message->payload, true)],
+            RD_KAFKA_RESP_ERR__PARTITION_EOF => $unfinished--,
+            default => $deadline->isFuture() || throw new RuntimeException("Could not read {$topic}: {$message->errstr()}"),
+        };
+    }
+
+    return $messages;
 }
 
 /**

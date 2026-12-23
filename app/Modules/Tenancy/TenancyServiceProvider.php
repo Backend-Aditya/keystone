@@ -2,6 +2,8 @@
 
 namespace App\Modules\Tenancy;
 
+use App\Modules\Tenancy\Console\PruneEvents;
+use App\Modules\Tenancy\Console\RelayEvents;
 use App\Modules\Tenancy\Contracts\OwnerSafeRemoval;
 use App\Modules\Tenancy\Contracts\TenantAccess;
 use App\Modules\Tenancy\Contracts\TenantContext;
@@ -39,6 +41,8 @@ class TenancyServiceProvider extends ServiceProvider
     public function boot(): void
     {
         $this->loadMigrationsFrom(__DIR__.'/Database/Migrations');
+
+        $this->commands([RelayEvents::class, PruneEvents::class]);
 
         Gate::policy(ApiClient::class, ApiClientPolicy::class);
         Gate::policy(Membership::class, MembershipPolicy::class);

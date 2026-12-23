@@ -36,6 +36,7 @@ final class AuditChain
             'occurred_at' => $event->occurredAt,
             'previous_hash' => $last->hash ?? AuditHash::START,
         ]);
+        $entry->tenant_id = $event->tenantId;
         $entry->hash = AuditHash::of($entry);
         $entry->save();
     }

@@ -24,6 +24,7 @@ final class AuditHash
         // Never change this list or its order: older entries would no longer match.
         $content = json_encode([
             $entry->previous_hash,
+            $entry->tenant_id,
             $entry->sequence,
             $entry->event_id,
             $entry->event,

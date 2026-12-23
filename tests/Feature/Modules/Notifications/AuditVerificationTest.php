@@ -74,6 +74,44 @@ it('finds the first entry that was tampered with', function (int $brokenAt, arra
     ]],
 ]);
 
+it('notices the log of another tenant in place of its own', function () {
+    $owner = DB::connection('pgsql_owner');
+
+    // Row-level security is off for a moment, as it is for a superuser.
+    $owner->transaction(function () use ($owner) {
+        $owner->statement('alter table audit_entries no force row level security');
+        $owner->delete('delete from audit_entries where tenant_id = ?', [$this->tenants[0]]);
+        $owner->update('update audit_entries set tenant_id = ?', [$this->tenants[0]]);
+        $owner->statement('alter table audit_entries force row level security');
+    });
+
+    $this->artisan('audit:verify')->expectsOutputToContain('broken at entry 1')->assertFailed();
+});
+
+it('notices an older signed entry in place of a newer one', function () {
+    $write = fn (string $name) => deliver('audit', tenantEvent(
+        (new Tenant)->forceFill(['id' => $this->tenants[0]]),
+        TenantEventType::WorkspaceCreated,
+        ['name' => $name],
+        systemPrincipal(),
+    ));
+    $owner = DB::connection('pgsql_owner');
+    $owner->statement('create temporary table old_entry as select * from audit_entries limit 0');
+
+    // Cut off the last entry, let the application write two new ones, then put the old one back and relink the next.
+    tamper('insert into old_entry select * from audit_entries where sequence = 3', 'delete from audit_entries where sequence = 3');
+    $write('new third');
+    $write('fourth');
+    tamper(
+        'delete from audit_entries where sequence = 3',
+        'insert into audit_entries select * from old_entry',
+        'update audit_entries set previous_hash = (select hash from old_entry) where sequence = 4',
+    );
+    $owner->statement('drop table old_entry');
+
+    $this->artisan('audit:verify')->expectsOutputToContain("{$this->tenants[0]}: broken at entry 4")->assertFailed();
+});
+
 it('rejects entries written with another key', function () {
     config(['app.audit_key' => 'another key']);
 

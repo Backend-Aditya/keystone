@@ -1,6 +1,7 @@
 <?php
 
 use App\Modules\Identity\IdentityServiceProvider;
+use App\Modules\Notifications\NotificationsServiceProvider;
 use App\Modules\Tenancy\TenancyServiceProvider;
 use App\Modules\Workspaces\WorkspacesServiceProvider;
 use App\Providers\AppServiceProvider;
@@ -12,4 +13,5 @@ return [
     IdentityServiceProvider::class,
     TenancyServiceProvider::class,
     WorkspacesServiceProvider::class,
+    NotificationsServiceProvider::class,
 ];

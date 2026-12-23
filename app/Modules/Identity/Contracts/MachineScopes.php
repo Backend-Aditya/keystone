@@ -8,5 +8,12 @@ namespace App\Modules\Identity\Contracts;
 final class MachineScopes
 {
     /** @var list<string> */
-    public const array ALL = ['tenants:read', 'members:read', 'workspaces:read', 'workspaces:write'];
+    public const array ALL = [
+        'tenants:read',
+        'members:read',
+        'workspaces:read',
+        'workspaces:write',
+        'activity:read',
+        'usage:read',
+    ];
 }

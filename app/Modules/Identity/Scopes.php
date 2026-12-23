@@ -14,5 +14,7 @@ final class Scopes
         'clients:write' => 'Create and revoke API clients',
         'workspaces:read' => 'View workspaces',
         'workspaces:write' => 'Create, change and delete workspaces',
+        'activity:read' => 'View the activity of your organisations',
+        'usage:read' => 'View the usage of your organisations',
     ];
 }

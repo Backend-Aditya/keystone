@@ -6,9 +6,13 @@ use App\Modules\Identity\Contracts\MachineCredentials;
 use App\Modules\Identity\Contracts\Principal;
 use App\Modules\Identity\Contracts\PrincipalType;
 use App\Modules\Tenancy\Contracts\TenantContext;
+use App\Modules\Tenancy\Contracts\TenantEvent;
+use App\Modules\Tenancy\Contracts\TenantEventType;
 use App\Modules\Tenancy\Contracts\TenantRole;
+use App\Modules\Tenancy\Events\IdempotentEventRunner;
 use App\Modules\Tenancy\Models\Membership;
 use App\Modules\Tenancy\Models\Tenant;
+use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Once;
@@ -74,6 +78,34 @@ function recordedEvents(Tenant $tenant): array
     return inTenant($tenant, fn () => DB::table('outbox')->orderBy('id')->pluck('payload'))
         ->map(fn (string $payload) => json_decode($payload, true, flags: JSON_THROW_ON_ERROR))
         ->all();
+}
+
+/**
+ * Build an event of the tenant. The actor defaults to a new user.
+ *
+ * @param  array<string, mixed>  $data
+ */
+function tenantEvent(Tenant $tenant, TenantEventType $type, array $data = [], ?Principal $actor = null, ?string $subjectId = null): TenantEvent
+{
+    return new TenantEvent(
+        (string) Str::uuid7(),
+        $type,
+        $tenant->id,
+        CarbonImmutable::now(),
+        $actor ?? userPrincipal(User::factory()->create()),
+        $subjectId ?? (string) Str::uuid7(),
+        $data,
+    );
+}
+
+/**
+ * Let a consumer apply events, as if it had received them from Kafka.
+ */
+function deliver(string $consumer, TenantEvent ...$events): void
+{
+    foreach ($events as $event) {
+        app(IdempotentEventRunner::class)->run($consumer, $event);
+    }
 }
 
 /**

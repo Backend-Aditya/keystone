@@ -120,6 +120,22 @@ return [
             'sslmode' => env('DB_SSLMODE', 'prefer'),
         ],
 
+        // Reads every tenant's outbox to publish it, and can touch nothing but the event tables.
+        // Connected directly to PostgreSQL.
+        'pgsql_relay' => [
+            'driver' => 'pgsql',
+            'host' => env('DB_RELAY_HOST', '127.0.0.1'),
+            'port' => env('DB_RELAY_PORT', '5432'),
+            'database' => env('DB_DATABASE', 'keystone'),
+            'username' => env('DB_RELAY_USERNAME', 'keystone_relay'),
+            'password' => env('DB_RELAY_PASSWORD', ''),
+            'charset' => env('DB_CHARSET', 'utf8'),
+            'prefix' => '',
+            'prefix_indexes' => true,
+            'search_path' => 'public',
+            'sslmode' => env('DB_SSLMODE', 'prefer'),
+        ],
+
         'sqlsrv' => [
             'driver' => 'sqlsrv',
             'url' => env('DB_URL'),

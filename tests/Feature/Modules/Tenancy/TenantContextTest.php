@@ -9,11 +9,6 @@ use App\Modules\Tenancy\Models\Membership;
 use App\Modules\Tenancy\Models\Tenant;
 use Illuminate\Support\Facades\DB;
 
-function userPrincipal(User $user): Principal
-{
-    return new Principal(PrincipalType::User, (string) $user->id);
-}
-
 it('clears the tenant when the callback finishes', function () {
     $tenant = createTenant();
     $context = app(TenantContext::class);

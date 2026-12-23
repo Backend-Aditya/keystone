@@ -1,0 +1,59 @@
+<?php
+
+namespace App\Modules\Tenancy\Console;
+
+use App\Modules\Tenancy\Events\OutboxRelay;
+use Illuminate\Console\Attributes\Description;
+use Illuminate\Console\Attributes\Signature;
+use Illuminate\Console\Command;
+use Illuminate\Support\Sleep;
+use Throwable;
+
+#[Signature('events:relay {--stop-when-empty : Stop once every saved event is published} {--batch=100 : Events per transaction}')]
+#[Description('Publish saved tenant events to Kafka')]
+class RelayEvents extends Command
+{
+    private const int MAX_BACKOFF_SECONDS = 30;
+
+    private bool $shouldStop = false;
+
+    /**
+     * Execute the console command.
+     */
+    public function handle(OutboxRelay $relay): int
+    {
+        // Only for a tidy stop: a relay killed in the middle publishes its batch again, and consumers ignore repeats.
+        $this->trap(fn () => [SIGTERM, SIGINT], function (): void {
+            $this->shouldStop = true;
+        });
+
+        $failures = 0;
+
+        while (! $this->shouldStop) {
+            try {
+                $published = $relay->publishBatch((int) $this->option('batch'));
+                $failures = 0;
+            } catch (Throwable $e) {
+                if ($this->option('stop-when-empty')) {
+                    throw $e;
+                }
+
+                report($e);
+                Sleep::for(min(2 ** $failures++, self::MAX_BACKOFF_SECONDS))->seconds();
+
+                continue;
+            }
+
+            if ($published === 0 && $this->option('stop-when-empty')) {
+                break;
+            }
+
+            // Null means another relay is working, so this one waits to take over.
+            if ($published === 0 || $published === null) {
+                Sleep::for(500)->milliseconds();
+            }
+        }
+
+        return self::SUCCESS;
+    }
+}

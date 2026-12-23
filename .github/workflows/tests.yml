@@ -23,6 +23,7 @@ jobs:
         uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # v2
         with:
           php-version: '8.5'
+          extensions: rdkafka
           tools: composer:v2
           coverage: none
 
@@ -31,7 +32,7 @@ jobs:
         with:
           node-version: '22'
 
-      - name: Start PostgreSQL and PgBouncer
+      - name: Start PostgreSQL, PgBouncer and Redpanda
         run: docker compose up -d --wait
 
       - name: Setup Application

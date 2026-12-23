@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\User;
+use App\Modules\Notifications\Models\MemberNotification;
 use App\Modules\Tenancy\Models\ApiClient;
 use App\Modules\Tenancy\Models\Tenant;
 use App\Modules\Workspaces\Models\Workspace;
@@ -20,6 +21,7 @@ beforeEach(function () {
         'member' => addMember($this->other, User::factory()->create())->id,
         'apiClient' => inTenant($this->other, fn () => ApiClient::factory()->create())->id,
         'workspace' => inTenant($this->other, fn () => Workspace::factory()->create())->id,
+        'notification' => inTenant($this->other, fn () => MemberNotification::factory()->create())->id,
     ];
     $this->token = userToken($this->caller, Passport::scopeIds());
 });
@@ -64,7 +66,7 @@ function rowsOf(Tenant $tenant): array
         ->push('tenants');
 
     return inTenant($tenant, fn () => $tables
-        ->mapWithKeys(fn (string $table) => [$table => DB::table($table)->orderBy('id')->get()->all()])
+        ->mapWithKeys(fn (string $table) => [$table => DB::table($table)->orderByRaw("{$table}::text")->get()->all()])
         ->all());
 }
 
@@ -85,7 +87,7 @@ it('returns 404 when another tenant\'s record is used under the caller\'s own te
 it('leaves the other tenant\'s data unchanged', function () {
     $before = rowsOf($this->other);
 
-    expect(array_filter($before))->toHaveCount(4);
+    expect(array_filter($before))->toHaveCount(5);
 
     tenantRoutes()->each(function (RegisteredRoute $route) {
         expectNotFound($route, $this->other);

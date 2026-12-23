@@ -7,6 +7,8 @@ use App\Modules\Identity\Contracts\Principal;
 use App\Modules\Identity\Contracts\PrincipalType;
 use App\Modules\Tenancy\Contracts\OwnerSafeRemoval;
 use App\Modules\Tenancy\Contracts\TenantContext;
+use App\Modules\Tenancy\Contracts\TenantEvents;
+use App\Modules\Tenancy\Contracts\TenantEventType;
 use App\Modules\Tenancy\Contracts\TenantRole;
 use App\Modules\Tenancy\Models\Membership;
 use Closure;
@@ -14,7 +16,7 @@ use Illuminate\Support\Facades\DB;
 
 final readonly class LockingOwnerSafeRemoval implements OwnerSafeRemoval
 {
-    public function __construct(private TenantContext $context) {}
+    public function __construct(private TenantContext $context, private TenantEvents $events) {}
 
     public function remove(int $userId, Closure $delete): bool
     {
@@ -23,8 +25,9 @@ final readonly class LockingOwnerSafeRemoval implements OwnerSafeRemoval
             User::query()->whereKey($userId)->lockForUpdate()->first();
 
             // Every tenant uses the same order, so that simultaneous deletions wait for each other instead of deadlocking.
+            $user = new Principal(PrincipalType::User, (string) $userId);
             $tenantIds = $this->context->asPrincipal(
-                new Principal(PrincipalType::User, (string) $userId),
+                $user,
                 fn () => Membership::query()->orderBy('tenant_id')->pluck('tenant_id'),
             );
 
@@ -34,10 +37,32 @@ final readonly class LockingOwnerSafeRemoval implements OwnerSafeRemoval
                 }
             }
 
+            // Only now is the deletion certain: a refusal above still commits this transaction.
+            foreach ($tenantIds as $tenantId) {
+                $this->context->run($tenantId, fn () => $this->recordRemoval($user));
+            }
+
             $delete();
 
             return true;
         });
+    }
+
+    /**
+     * Deleting the user removes the membership by a database cascade, which records no event itself.
+     */
+    private function recordRemoval(Principal $user): void
+    {
+        $membership = Membership::query()->where('user_id', $user->id)->first();
+
+        if ($membership !== null) {
+            $this->events->record(
+                TenantEventType::MemberRemoved,
+                $membership->id,
+                ['user_id' => $membership->user_id],
+                $user,
+            );
+        }
     }
 
     /**

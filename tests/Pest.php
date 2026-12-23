@@ -3,14 +3,25 @@
 use App\Models\User;
 use App\Modules\Identity\Contracts\MachineClients;
 use App\Modules\Identity\Contracts\MachineCredentials;
+use App\Modules\Identity\Contracts\Principal;
+use App\Modules\Identity\Contracts\PrincipalType;
 use App\Modules\Tenancy\Contracts\TenantContext;
+use App\Modules\Tenancy\Contracts\TenantEvent;
+use App\Modules\Tenancy\Contracts\TenantEventType;
 use App\Modules\Tenancy\Contracts\TenantRole;
+use App\Modules\Tenancy\Events\IdempotentEventRunner;
 use App\Modules\Tenancy\Models\Membership;
 use App\Modules\Tenancy\Models\Tenant;
+use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Once;
+use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use Laravel\Passport\ClientRepository;
+use RdKafka\Conf;
+use RdKafka\KafkaConsumer;
+use RdKafka\TopicPartition;
 use Tests\RefreshTenantDatabase;
 use Tests\TestCase;
 
@@ -50,6 +61,90 @@ function addMember(Tenant $tenant, User $user, TenantRole $role = TenantRole::Me
 function inTenant(Tenant $tenant, Closure $callback): mixed
 {
     return app(TenantContext::class)->run($tenant->id, $callback);
+}
+
+function userPrincipal(User $user): Principal
+{
+    return new Principal(PrincipalType::User, (string) $user->id);
+}
+
+/**
+ * Read the events in the tenant's outbox, oldest first.
+ *
+ * @return list<array<string, mixed>>
+ */
+function recordedEvents(Tenant $tenant): array
+{
+    return inTenant($tenant, fn () => DB::table('outbox')->orderBy('id')->pluck('payload'))
+        ->map(fn (string $payload) => json_decode($payload, true, flags: JSON_THROW_ON_ERROR))
+        ->all();
+}
+
+/**
+ * Build an event of the tenant. The actor defaults to a new user.
+ *
+ * @param  array<string, mixed>  $data
+ */
+function tenantEvent(Tenant $tenant, TenantEventType $type, array $data = [], ?Principal $actor = null, ?string $subjectId = null): TenantEvent
+{
+    return new TenantEvent(
+        (string) Str::uuid7(),
+        $type,
+        $tenant->id,
+        CarbonImmutable::now(),
+        $actor ?? userPrincipal(User::factory()->create()),
+        $subjectId ?? (string) Str::uuid7(),
+        $data,
+    );
+}
+
+/**
+ * Let a consumer apply events, as if it had received them from Kafka.
+ */
+function deliver(string $consumer, TenantEvent ...$events): void
+{
+    foreach ($events as $event) {
+        app(IdempotentEventRunner::class)->run($consumer, $event);
+    }
+}
+
+/**
+ * Read a whole Kafka topic from the start, in order within each partition.
+ *
+ * @return list<array{key: string|null, body: mixed}>
+ */
+function kafkaMessages(string $topic): array
+{
+    $conf = new Conf;
+    $conf->set('metadata.broker.list', config('kafka.connections.default.brokers'));
+    $conf->set('group.id', 'tests.'.Str::uuid());
+    $conf->set('enable.partition.eof', 'true');
+
+    $consumer = new KafkaConsumer($conf);
+    $partitions = [];
+
+    foreach ($consumer->getMetadata(false, $consumer->newTopic($topic), 10_000)->getTopics() as $metadata) {
+        foreach ($metadata->getPartitions() as $partition) {
+            $partitions[] = new TopicPartition($topic, $partition->getId(), RD_KAFKA_OFFSET_BEGINNING);
+        }
+    }
+
+    $consumer->assign($partitions);
+    $messages = [];
+    $unfinished = count($partitions);
+    $deadline = now()->addSeconds(15);
+
+    while ($unfinished > 0) {
+        $message = $consumer->consume(1000);
+
+        match ($message->err) {
+            RD_KAFKA_RESP_ERR_NO_ERROR => $messages[] = ['key' => $message->key, 'body' => json_decode($message->payload, true)],
+            RD_KAFKA_RESP_ERR__PARTITION_EOF => $unfinished--,
+            default => $deadline->isFuture() || throw new RuntimeException("Could not read {$topic}: {$message->errstr()}"),
+        };
+    }
+
+    return $messages;
 }
 
 /**

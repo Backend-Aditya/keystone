@@ -6,6 +6,8 @@ use App\Http\Controllers\Controller;
 use App\Modules\Identity\Contracts\MachineClients;
 use App\Modules\Identity\Contracts\Principal;
 use App\Modules\Tenancy\Contracts\TenantContext;
+use App\Modules\Tenancy\Contracts\TenantEvents;
+use App\Modules\Tenancy\Contracts\TenantEventType;
 use App\Modules\Tenancy\Contracts\TenantRole;
 use App\Modules\Tenancy\Http\Requests\StoreTenantRequest;
 use App\Modules\Tenancy\Http\Resources\TenantResource;
@@ -19,6 +21,8 @@ use Illuminate\Support\Facades\Gate;
 
 class TenantController extends Controller
 {
+    public function __construct(private readonly TenantEvents $events) {}
+
     /**
      * List the principal's tenants.
      */
@@ -39,15 +43,19 @@ class TenantController extends Controller
     {
         $tenant = new Tenant($request->safe()->only('name'));
         $tenant->id = $tenant->newUniqueId();
+        $creator = Principal::fromRequest($request);
 
         // The policies also check inserted rows, so the new tenant must be active before it exists.
-        $context->run($tenant->id, function () use ($tenant, $request): void {
+        $context->run($tenant->id, function () use ($tenant, $creator): void {
             $tenant->save();
 
-            Membership::query()->create([
-                'user_id' => Principal::fromRequest($request)->id,
-                'role' => TenantRole::Owner,
-            ]);
+            $membership = Membership::query()->create(['user_id' => $creator->id, 'role' => TenantRole::Owner]);
+
+            $this->events->record(TenantEventType::TenantCreated, $tenant->id, ['name' => $tenant->name], $creator);
+            $this->events->record(TenantEventType::MemberAdded, $membership->id, [
+                'user_id' => $membership->user_id,
+                'role' => $membership->role,
+            ], $creator);
         });
 
         return new TenantResource($tenant);
@@ -64,14 +72,21 @@ class TenantController extends Controller
     /**
      * Delete the tenant with everything in it, and disable its API clients.
      */
-    public function destroy(Tenant $tenant, MachineClients $machineClients): Response
+    public function destroy(Request $request, Tenant $tenant, MachineClients $machineClients): Response
     {
         Gate::authorize('delete', $tenant);
+        $tenant = Tenant::query()->lockForUpdate()->findOrFail($tenant->id);
 
         ApiClient::query()->whereNull('revoked_at')->pluck('oauth_client_id')
             ->each(fn (string $clientId) => $machineClients->revoke($clientId));
 
         $tenant->delete();
+        $this->events->record(
+            TenantEventType::TenantDeleted,
+            $tenant->id,
+            ['name' => $tenant->name],
+            Principal::fromRequest($request),
+        );
 
         return response()->noContent();
     }

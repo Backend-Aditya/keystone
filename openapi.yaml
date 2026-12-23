@@ -1,0 +1,1375 @@
+openapi: 3.0.3
+info:
+    title: 'Keystone API'
+    version: 1.0.0
+    description: |
+        An API that many organisations (tenants) share.
+
+        Responses follow JSON:API 1.1. Request bodies are plain JSON.
+        A tenant you do not belong to gets the same 404 as one that does not exist.
+        Any operation can fail with a 5xx, in the same error format as the other failures.
+servers:
+    - url: /
+      description: 'The server that sent this document'
+tags:
+    - name: Meta
+    - name: Tokens
+    - name: Tenants
+    - name: Members
+    - name: 'API clients'
+    - name: Workspaces
+    - name: Activity
+    - name: Usage
+    - name: Notifications
+paths:
+    /api/v1/openapi.yaml:
+        get:
+            operationId: getOpenApi
+            tags:
+                - Meta
+            summary: 'Get this document'
+            security: []
+            responses:
+                200:
+                    description: 'The OpenAPI document.'
+                    content:
+                        application/yaml:
+                            schema:
+                                type: string
+    /api/v1/token:
+        delete:
+            operationId: revokeToken
+            tags:
+                - Tokens
+            summary: 'Revoke the token used for this request'
+            security:
+                - oauth2: []
+            responses:
+                204:
+                    description: 'Revoked, with its refresh token.'
+                400:
+                    $ref: '#/components/responses/BadRequest'
+                401:
+                    $ref: '#/components/responses/Unauthorized'
+    /api/v1/tenants:
+        get:
+            operationId: listTenants
+            tags:
+                - Tenants
+            summary: 'List the tenants you belong to'
+            security:
+                - oauth2:
+                      - 'tenants:read'
+            responses:
+                200:
+                    description: 'All your tenants, by name.'
+                    content:
+                        application/vnd.api+json:
+                            schema:
+                                type: object
+                                additionalProperties: false
+                                required:
+                                    - data
+                                    - jsonapi
+                                properties:
+                                    data:
+                                        type: array
+                                        items:
+                                            $ref: '#/components/schemas/Tenant'
+                                    jsonapi:
+                                        $ref: '#/components/schemas/JsonApi'
+                400:
+                    $ref: '#/components/responses/BadRequest'
+                401:
+                    $ref: '#/components/responses/Unauthorized'
+                403:
+                    $ref: '#/components/responses/Forbidden'
+        post:
+            operationId: createTenant
+            tags:
+                - Tenants
+            summary: 'Create a tenant that you own'
+            description: 'Only users can create tenants.'
+            security:
+                - oauth2:
+                      - 'tenants:write'
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            additionalProperties: false
+                            required:
+                                - name
+                            properties:
+                                name:
+                                    type: string
+                                    minLength: 1
+                                    maxLength: 255
+            responses:
+                201:
+                    description: 'The new tenant.'
+                    content:
+                        application/vnd.api+json:
+                            schema:
+                                type: object
+                                additionalProperties: false
+                                required:
+                                    - data
+                                    - jsonapi
+                                properties:
+                                    data:
+                                        $ref: '#/components/schemas/Tenant'
+                                    jsonapi:
+                                        $ref: '#/components/schemas/JsonApi'
+                400:
+                    $ref: '#/components/responses/BadRequest'
+                401:
+                    $ref: '#/components/responses/Unauthorized'
+                403:
+                    $ref: '#/components/responses/Forbidden'
+                422:
+                    $ref: '#/components/responses/Unprocessable'
+    '/api/v1/tenants/{tenant}':
+        parameters:
+            - $ref: '#/components/parameters/Tenant'
+        get:
+            operationId: getTenant
+            tags:
+                - Tenants
+            summary: 'Show a tenant'
+            security:
+                - oauth2:
+                      - 'tenants:read'
+            responses:
+                200:
+                    description: 'The tenant.'
+                    content:
+                        application/vnd.api+json:
+                            schema:
+                                type: object
+                                additionalProperties: false
+                                required:
+                                    - data
+                                    - jsonapi
+                                properties:
+                                    data:
+                                        $ref: '#/components/schemas/Tenant'
+                                    jsonapi:
+                                        $ref: '#/components/schemas/JsonApi'
+                400:
+                    $ref: '#/components/responses/BadRequest'
+                401:
+                    $ref: '#/components/responses/Unauthorized'
+                403:
+                    $ref: '#/components/responses/Forbidden'
+                404:
+                    $ref: '#/components/responses/NotFound'
+        delete:
+            operationId: deleteTenant
+            tags:
+                - Tenants
+            summary: 'Delete a tenant and everything in it'
+            description: 'Only an owner can do this. It cannot be undone.'
+            security:
+                - oauth2:
+                      - 'tenants:write'
+            responses:
+                204:
+                    description: Deleted.
+                400:
+                    $ref: '#/components/responses/BadRequest'
+                401:
+                    $ref: '#/components/responses/Unauthorized'
+                403:
+                    $ref: '#/components/responses/Forbidden'
+                404:
+                    $ref: '#/components/responses/NotFound'
+    '/api/v1/tenants/{tenant}/members':
+        parameters:
+            - $ref: '#/components/parameters/Tenant'
+        get:
+            operationId: listMembers
+            tags:
+                - Members
+            summary: 'List members, oldest first'
+            security:
+                - oauth2:
+                      - 'members:read'
+            parameters:
+                - $ref: '#/components/parameters/Page'
+            responses:
+                200:
+                    description: 'A page of members.'
+                    content:
+                        application/vnd.api+json:
+                            schema:
+                                type: object
+                                additionalProperties: false
+                                required:
+                                    - data
+                                    - links
+                                    - meta
+                                    - jsonapi
+                                properties:
+                                    data:
+                                        type: array
+                                        items:
+                                            $ref: '#/components/schemas/Member'
+                                    links:
+                                        $ref: '#/components/schemas/PageLinks'
+                                    meta:
+                                        $ref: '#/components/schemas/PageMeta'
+                                    jsonapi:
+                                        $ref: '#/components/schemas/JsonApi'
+                400:
+                    $ref: '#/components/responses/BadRequest'
+                401:
+                    $ref: '#/components/responses/Unauthorized'
+                403:
+                    $ref: '#/components/responses/Forbidden'
+                404:
+                    $ref: '#/components/responses/NotFound'
+        post:
+            operationId: addMember
+            tags:
+                - Members
+            summary: 'Add a registered user'
+            description: 'The user must have verified their email address. Only an owner can add an owner.'
+            security:
+                - oauth2:
+                      - 'members:write'
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            additionalProperties: false
+                            required:
+                                - email
+                                - role
+                            properties:
+                                email:
+                                    type: string
+                                    format: email
+                                    maxLength: 255
+                                role:
+                                    $ref: '#/components/schemas/Role'
+            responses:
+                201:
+                    description: 'The new member.'
+                    content:
+                        application/vnd.api+json:
+                            schema:
+                                type: object
+                                additionalProperties: false
+                                required:
+                                    - data
+                                    - jsonapi
+                                properties:
+                                    data:
+                                        $ref: '#/components/schemas/Member'
+                                    jsonapi:
+                                        $ref: '#/components/schemas/JsonApi'
+                400:
+                    $ref: '#/components/responses/BadRequest'
+                401:
+                    $ref: '#/components/responses/Unauthorized'
+                403:
+                    $ref: '#/components/responses/Forbidden'
+                404:
+                    $ref: '#/components/responses/NotFound'
+                409:
+                    $ref: '#/components/responses/Conflict'
+                422:
+                    $ref: '#/components/responses/Unprocessable'
+    '/api/v1/tenants/{tenant}/members/{member}':
+        parameters:
+            - $ref: '#/components/parameters/Tenant'
+            - $ref: '#/components/parameters/Member'
+        patch:
+            operationId: updateMember
+            tags:
+                - Members
+            summary: 'Change a role'
+            security:
+                - oauth2:
+                      - 'members:write'
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            additionalProperties: false
+                            required:
+                                - role
+                            properties:
+                                role:
+                                    $ref: '#/components/schemas/Role'
+            responses:
+                200:
+                    description: 'The changed member.'
+                    content:
+                        application/vnd.api+json:
+                            schema:
+                                type: object
+                                additionalProperties: false
+                                required:
+                                    - data
+                                    - jsonapi
+                                properties:
+                                    data:
+                                        $ref: '#/components/schemas/Member'
+                                    jsonapi:
+                                        $ref: '#/components/schemas/JsonApi'
+                400:
+                    $ref: '#/components/responses/BadRequest'
+                401:
+                    $ref: '#/components/responses/Unauthorized'
+                403:
+                    $ref: '#/components/responses/Forbidden'
+                404:
+                    $ref: '#/components/responses/NotFound'
+                422:
+                    $ref: '#/components/responses/Unprocessable'
+        delete:
+            operationId: removeMember
+            tags:
+                - Members
+            summary: 'Remove a member, or leave the tenant'
+            description: 'A tenant keeps at least one owner.'
+            security:
+                - oauth2:
+                      - 'members:write'
+            responses:
+                204:
+                    description: Removed.
+                400:
+                    $ref: '#/components/responses/BadRequest'
+                401:
+                    $ref: '#/components/responses/Unauthorized'
+                403:
+                    $ref: '#/components/responses/Forbidden'
+                404:
+                    $ref: '#/components/responses/NotFound'
+                422:
+                    $ref: '#/components/responses/Unprocessable'
+    '/api/v1/tenants/{tenant}/api-clients':
+        parameters:
+            - $ref: '#/components/parameters/Tenant'
+        get:
+            operationId: listApiClients
+            tags:
+                - 'API clients'
+            summary: 'List active API clients, oldest first'
+            security:
+                - oauth2:
+                      - 'clients:read'
+            parameters:
+                - $ref: '#/components/parameters/Page'
+            responses:
+                200:
+                    description: 'A page of API clients.'
+                    content:
+                        application/vnd.api+json:
+                            schema:
+                                type: object
+                                additionalProperties: false
+                                required:
+                                    - data
+                                    - links
+                                    - meta
+                                    - jsonapi
+                                properties:
+                                    data:
+                                        type: array
+                                        items:
+                                            $ref: '#/components/schemas/ApiClient'
+                                    links:
+                                        $ref: '#/components/schemas/PageLinks'
+                                    meta:
+                                        $ref: '#/components/schemas/PageMeta'
+                                    jsonapi:
+                                        $ref: '#/components/schemas/JsonApi'
+                400:
+                    $ref: '#/components/responses/BadRequest'
+                401:
+                    $ref: '#/components/responses/Unauthorized'
+                403:
+                    $ref: '#/components/responses/Forbidden'
+                404:
+                    $ref: '#/components/responses/NotFound'
+        post:
+            operationId: createApiClient
+            tags:
+                - 'API clients'
+            summary: 'Create an API client'
+            security:
+                - oauth2:
+                      - 'clients:write'
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            additionalProperties: false
+                            required:
+                                - name
+                                - scopes
+                            properties:
+                                name:
+                                    type: string
+                                    minLength: 1
+                                    maxLength: 255
+                                scopes:
+                                    type: array
+                                    minItems: 1
+                                    uniqueItems: true
+                                    items:
+                                        type: string
+                                        enum:
+                                            - 'tenants:read'
+                                            - 'members:read'
+                                            - 'workspaces:read'
+                                            - 'workspaces:write'
+                                            - 'activity:read'
+                                            - 'usage:read'
+            responses:
+                201:
+                    description: 'The new API client. This is the only response with its secret.'
+                    content:
+                        application/vnd.api+json:
+                            schema:
+                                type: object
+                                additionalProperties: false
+                                required:
+                                    - data
+                                    - meta
+                                    - jsonapi
+                                properties:
+                                    data:
+                                        $ref: '#/components/schemas/ApiClient'
+                                    meta:
+                                        type: object
+                                        additionalProperties: false
+                                        required:
+                                            - client_secret
+                                        properties:
+                                            client_secret:
+                                                type: string
+                                    jsonapi:
+                                        $ref: '#/components/schemas/JsonApi'
+                400:
+                    $ref: '#/components/responses/BadRequest'
+                401:
+                    $ref: '#/components/responses/Unauthorized'
+                403:
+                    $ref: '#/components/responses/Forbidden'
+                404:
+                    $ref: '#/components/responses/NotFound'
+                422:
+                    $ref: '#/components/responses/Unprocessable'
+    '/api/v1/tenants/{tenant}/api-clients/{apiClient}':
+        parameters:
+            - $ref: '#/components/parameters/Tenant'
+            - $ref: '#/components/parameters/ApiClient'
+        delete:
+            operationId: revokeApiClient
+            tags:
+                - 'API clients'
+            summary: 'Revoke an API client and its tokens'
+            security:
+                - oauth2:
+                      - 'clients:write'
+            responses:
+                204:
+                    description: Revoked.
+                400:
+                    $ref: '#/components/responses/BadRequest'
+                401:
+                    $ref: '#/components/responses/Unauthorized'
+                403:
+                    $ref: '#/components/responses/Forbidden'
+                404:
+                    $ref: '#/components/responses/NotFound'
+    '/api/v1/tenants/{tenant}/workspaces':
+        parameters:
+            - $ref: '#/components/parameters/Tenant'
+        get:
+            operationId: listWorkspaces
+            tags:
+                - Workspaces
+            summary: 'List workspaces, oldest first'
+            security:
+                - oauth2:
+                      - 'workspaces:read'
+            parameters:
+                - $ref: '#/components/parameters/Page'
+            responses:
+                200:
+                    description: 'A page of workspaces.'
+                    content:
+                        application/vnd.api+json:
+                            schema:
+                                type: object
+                                additionalProperties: false
+                                required:
+                                    - data
+                                    - links
+                                    - meta
+                                    - jsonapi
+                                properties:
+                                    data:
+                                        type: array
+                                        items:
+                                            $ref: '#/components/schemas/Workspace'
+                                    links:
+                                        $ref: '#/components/schemas/PageLinks'
+                                    meta:
+                                        $ref: '#/components/schemas/PageMeta'
+                                    jsonapi:
+                                        $ref: '#/components/schemas/JsonApi'
+                400:
+                    $ref: '#/components/responses/BadRequest'
+                401:
+                    $ref: '#/components/responses/Unauthorized'
+                403:
+                    $ref: '#/components/responses/Forbidden'
+                404:
+                    $ref: '#/components/responses/NotFound'
+        post:
+            operationId: createWorkspace
+            tags:
+                - Workspaces
+            summary: 'Create a workspace'
+            security:
+                - oauth2:
+                      - 'workspaces:write'
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            additionalProperties: false
+                            required:
+                                - name
+                                - slug
+                            properties:
+                                name:
+                                    type: string
+                                    minLength: 1
+                                    maxLength: 255
+                                slug:
+                                    $ref: '#/components/schemas/Slug'
+            responses:
+                201:
+                    description: 'The new workspace.'
+                    content:
+                        application/vnd.api+json:
+                            schema:
+                                type: object
+                                additionalProperties: false
+                                required:
+                                    - data
+                                    - jsonapi
+                                properties:
+                                    data:
+                                        $ref: '#/components/schemas/Workspace'
+                                    jsonapi:
+                                        $ref: '#/components/schemas/JsonApi'
+                400:
+                    $ref: '#/components/responses/BadRequest'
+                401:
+                    $ref: '#/components/responses/Unauthorized'
+                403:
+                    $ref: '#/components/responses/Forbidden'
+                404:
+                    $ref: '#/components/responses/NotFound'
+                409:
+                    $ref: '#/components/responses/Conflict'
+                422:
+                    $ref: '#/components/responses/Unprocessable'
+    '/api/v1/tenants/{tenant}/workspaces/{workspace}':
+        parameters:
+            - $ref: '#/components/parameters/Tenant'
+            - $ref: '#/components/parameters/Workspace'
+        get:
+            operationId: getWorkspace
+            tags:
+                - Workspaces
+            summary: 'Show a workspace'
+            security:
+                - oauth2:
+                      - 'workspaces:read'
+            responses:
+                200:
+                    description: 'The workspace.'
+                    content:
+                        application/vnd.api+json:
+                            schema:
+                                type: object
+                                additionalProperties: false
+                                required:
+                                    - data
+                                    - jsonapi
+                                properties:
+                                    data:
+                                        $ref: '#/components/schemas/Workspace'
+                                    jsonapi:
+                                        $ref: '#/components/schemas/JsonApi'
+                400:
+                    $ref: '#/components/responses/BadRequest'
+                401:
+                    $ref: '#/components/responses/Unauthorized'
+                403:
+                    $ref: '#/components/responses/Forbidden'
+                404:
+                    $ref: '#/components/responses/NotFound'
+        patch:
+            operationId: renameWorkspace
+            tags:
+                - Workspaces
+            summary: 'Rename a workspace'
+            description: 'The slug cannot change.'
+            security:
+                - oauth2:
+                      - 'workspaces:write'
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            additionalProperties: false
+                            required:
+                                - name
+                            properties:
+                                name:
+                                    type: string
+                                    minLength: 1
+                                    maxLength: 255
+            responses:
+                200:
+                    description: 'The renamed workspace.'
+                    content:
+                        application/vnd.api+json:
+                            schema:
+                                type: object
+                                additionalProperties: false
+                                required:
+                                    - data
+                                    - jsonapi
+                                properties:
+                                    data:
+                                        $ref: '#/components/schemas/Workspace'
+                                    jsonapi:
+                                        $ref: '#/components/schemas/JsonApi'
+                400:
+                    $ref: '#/components/responses/BadRequest'
+                401:
+                    $ref: '#/components/responses/Unauthorized'
+                403:
+                    $ref: '#/components/responses/Forbidden'
+                404:
+                    $ref: '#/components/responses/NotFound'
+                422:
+                    $ref: '#/components/responses/Unprocessable'
+        delete:
+            operationId: deleteWorkspace
+            tags:
+                - Workspaces
+            summary: 'Delete a workspace'
+            security:
+                - oauth2:
+                      - 'workspaces:write'
+            responses:
+                204:
+                    description: Deleted.
+                400:
+                    $ref: '#/components/responses/BadRequest'
+                401:
+                    $ref: '#/components/responses/Unauthorized'
+                403:
+                    $ref: '#/components/responses/Forbidden'
+                404:
+                    $ref: '#/components/responses/NotFound'
+    '/api/v1/tenants/{tenant}/activity':
+        parameters:
+            - $ref: '#/components/parameters/Tenant'
+        get:
+            operationId: listActivity
+            tags:
+                - Activity
+            summary: 'List what happened, newest first'
+            description: 'For owners, admins and API clients.'
+            security:
+                - oauth2:
+                      - 'activity:read'
+            parameters:
+                - $ref: '#/components/parameters/Page'
+            responses:
+                200:
+                    description: 'A page of activity.'
+                    content:
+                        application/vnd.api+json:
+                            schema:
+                                type: object
+                                additionalProperties: false
+                                required:
+                                    - data
+                                    - links
+                                    - meta
+                                    - jsonapi
+                                properties:
+                                    data:
+                                        type: array
+                                        items:
+                                            $ref: '#/components/schemas/ActivityEntry'
+                                    links:
+                                        $ref: '#/components/schemas/PageLinks'
+                                    meta:
+                                        $ref: '#/components/schemas/PageMeta'
+                                    jsonapi:
+                                        $ref: '#/components/schemas/JsonApi'
+                400:
+                    $ref: '#/components/responses/BadRequest'
+                401:
+                    $ref: '#/components/responses/Unauthorized'
+                403:
+                    $ref: '#/components/responses/Forbidden'
+                404:
+                    $ref: '#/components/responses/NotFound'
+    '/api/v1/tenants/{tenant}/usage':
+        parameters:
+            - $ref: '#/components/parameters/Tenant'
+        get:
+            operationId: getUsage
+            tags:
+                - Usage
+            summary: 'Show how much the tenant has of each thing'
+            description: 'For owners, admins and API clients.'
+            security:
+                - oauth2:
+                      - 'usage:read'
+            responses:
+                200:
+                    description: 'The usage.'
+                    content:
+                        application/vnd.api+json:
+                            schema:
+                                type: object
+                                additionalProperties: false
+                                required:
+                                    - data
+                                    - jsonapi
+                                properties:
+                                    data:
+                                        $ref: '#/components/schemas/Usage'
+                                    jsonapi:
+                                        $ref: '#/components/schemas/JsonApi'
+                400:
+                    $ref: '#/components/responses/BadRequest'
+                401:
+                    $ref: '#/components/responses/Unauthorized'
+                403:
+                    $ref: '#/components/responses/Forbidden'
+                404:
+                    $ref: '#/components/responses/NotFound'
+    '/api/v1/tenants/{tenant}/notifications':
+        parameters:
+            - $ref: '#/components/parameters/Tenant'
+        get:
+            operationId: listNotifications
+            tags:
+                - Notifications
+            summary: 'List your notifications, newest first'
+            security:
+                - oauth2:
+                      - 'notifications:read'
+            parameters:
+                - $ref: '#/components/parameters/Page'
+            responses:
+                200:
+                    description: 'A page of notifications.'
+                    content:
+                        application/vnd.api+json:
+                            schema:
+                                type: object
+                                additionalProperties: false
+                                required:
+                                    - data
+                                    - links
+                                    - meta
+                                    - jsonapi
+                                properties:
+                                    data:
+                                        type: array
+                                        items:
+                                            $ref: '#/components/schemas/Notification'
+                                    links:
+                                        $ref: '#/components/schemas/PageLinks'
+                                    meta:
+                                        $ref: '#/components/schemas/PageMeta'
+                                    jsonapi:
+                                        $ref: '#/components/schemas/JsonApi'
+                400:
+                    $ref: '#/components/responses/BadRequest'
+                401:
+                    $ref: '#/components/responses/Unauthorized'
+                403:
+                    $ref: '#/components/responses/Forbidden'
+                404:
+                    $ref: '#/components/responses/NotFound'
+    '/api/v1/tenants/{tenant}/notifications/{notification}':
+        parameters:
+            - $ref: '#/components/parameters/Tenant'
+            - $ref: '#/components/parameters/Notification'
+        patch:
+            operationId: updateNotification
+            tags:
+                - Notifications
+            summary: 'Mark a notification as read or unread'
+            security:
+                - oauth2:
+                      - 'notifications:write'
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            additionalProperties: false
+                            required:
+                                - read
+                            properties:
+                                read:
+                                    type: boolean
+            responses:
+                200:
+                    description: 'The changed notification.'
+                    content:
+                        application/vnd.api+json:
+                            schema:
+                                type: object
+                                additionalProperties: false
+                                required:
+                                    - data
+                                    - jsonapi
+                                properties:
+                                    data:
+                                        $ref: '#/components/schemas/Notification'
+                                    jsonapi:
+                                        $ref: '#/components/schemas/JsonApi'
+                400:
+                    $ref: '#/components/responses/BadRequest'
+                401:
+                    $ref: '#/components/responses/Unauthorized'
+                403:
+                    $ref: '#/components/responses/Forbidden'
+                404:
+                    $ref: '#/components/responses/NotFound'
+                422:
+                    $ref: '#/components/responses/Unprocessable'
+components:
+    securitySchemes:
+        oauth2:
+            type: oauth2
+            flows:
+                authorizationCode:
+                    authorizationUrl: /oauth/authorize
+                    tokenUrl: /oauth/token
+                    refreshUrl: /oauth/token
+                    scopes:
+                        'tenants:read': 'View your organisations'
+                        'tenants:write': 'Create and delete organisations'
+                        'members:read': 'View members'
+                        'members:write': 'Add, change and remove members'
+                        'clients:read': 'View API clients'
+                        'clients:write': 'Create and revoke API clients'
+                        'workspaces:read': 'View workspaces'
+                        'workspaces:write': 'Create, change and delete workspaces'
+                        'activity:read': 'View the activity of your organisations'
+                        'usage:read': 'View the usage of your organisations'
+                        'notifications:read': 'View your notifications'
+                        'notifications:write': 'Mark your notifications as read'
+                clientCredentials:
+                    tokenUrl: /oauth/token
+                    scopes:
+                        'tenants:read': 'View your organisations'
+                        'members:read': 'View members'
+                        'workspaces:read': 'View workspaces'
+                        'workspaces:write': 'Create, change and delete workspaces'
+                        'activity:read': 'View the activity of your organisations'
+                        'usage:read': 'View the usage of your organisations'
+    parameters:
+        Tenant:
+            name: tenant
+            in: path
+            required: true
+            schema:
+                type: string
+                format: uuid
+        Member:
+            name: member
+            in: path
+            required: true
+            schema:
+                type: string
+                format: uuid
+        ApiClient:
+            name: apiClient
+            in: path
+            required: true
+            schema:
+                type: string
+                format: uuid
+        Workspace:
+            name: workspace
+            in: path
+            required: true
+            schema:
+                type: string
+                format: uuid
+        Notification:
+            name: notification
+            in: path
+            required: true
+            schema:
+                type: string
+                format: uuid
+        Page:
+            name: page
+            in: query
+            style: deepObject
+            explode: true
+            description: 'page[size] and page[cursor]. Take the cursor from "links.next".'
+            schema:
+                type: object
+                additionalProperties: false
+                properties:
+                    size:
+                        type: integer
+                        minimum: 1
+                        maximum: 100
+                        default: 50
+                    cursor:
+                        type: string
+    responses:
+        BadRequest:
+            description: 'The query or the text encoding is invalid.'
+            content:
+                application/vnd.api+json:
+                    schema:
+                        $ref: '#/components/schemas/Errors'
+        Unauthorized:
+            description: 'The token is missing, expired or revoked.'
+            content:
+                application/vnd.api+json:
+                    schema:
+                        $ref: '#/components/schemas/Errors'
+        Forbidden:
+            description: 'The token lacks the scope, or your role does not allow this.'
+            content:
+                application/vnd.api+json:
+                    schema:
+                        $ref: '#/components/schemas/Errors'
+        NotFound:
+            description: 'It does not exist, or you have no access to the tenant.'
+            content:
+                application/vnd.api+json:
+                    schema:
+                        $ref: '#/components/schemas/Errors'
+        Conflict:
+            description: 'A simultaneous request created the same record.'
+            content:
+                application/vnd.api+json:
+                    schema:
+                        $ref: '#/components/schemas/Errors'
+        Unprocessable:
+            description: 'One error per invalid field.'
+            content:
+                application/vnd.api+json:
+                    schema:
+                        $ref: '#/components/schemas/Errors'
+    schemas:
+        Tenant:
+            type: object
+            additionalProperties: false
+            required:
+                - id
+                - type
+                - attributes
+            properties:
+                id:
+                    type: string
+                    format: uuid
+                type:
+                    type: string
+                    enum:
+                        - tenants
+                attributes:
+                    type: object
+                    additionalProperties: false
+                    required:
+                        - name
+                        - created_at
+                    properties:
+                        name:
+                            type: string
+                            minLength: 1
+                            maxLength: 255
+                        created_at:
+                            type: string
+                            format: date-time
+        Member:
+            type: object
+            additionalProperties: false
+            required:
+                - id
+                - type
+                - attributes
+            properties:
+                id:
+                    type: string
+                    format: uuid
+                type:
+                    type: string
+                    enum:
+                        - members
+                attributes:
+                    type: object
+                    additionalProperties: false
+                    required:
+                        - role
+                        - name
+                        - email
+                        - created_at
+                    properties:
+                        role:
+                            $ref: '#/components/schemas/Role'
+                        name:
+                            type: string
+                        email:
+                            type: string
+                        created_at:
+                            type: string
+                            format: date-time
+        ApiClient:
+            type: object
+            additionalProperties: false
+            required:
+                - id
+                - type
+                - attributes
+            properties:
+                id:
+                    type: string
+                    format: uuid
+                type:
+                    type: string
+                    enum:
+                        - api_clients
+                attributes:
+                    type: object
+                    additionalProperties: false
+                    required:
+                        - name
+                        - client_id
+                        - created_at
+                    properties:
+                        name:
+                            type: string
+                            minLength: 1
+                            maxLength: 255
+                        client_id:
+                            type: string
+                            format: uuid
+                            description: 'The OAuth2 client id.'
+                        created_at:
+                            type: string
+                            format: date-time
+        Workspace:
+            type: object
+            additionalProperties: false
+            required:
+                - id
+                - type
+                - attributes
+            properties:
+                id:
+                    type: string
+                    format: uuid
+                type:
+                    type: string
+                    enum:
+                        - workspaces
+                attributes:
+                    type: object
+                    additionalProperties: false
+                    required:
+                        - name
+                        - slug
+                        - created_at
+                        - updated_at
+                    properties:
+                        name:
+                            type: string
+                            minLength: 1
+                            maxLength: 255
+                        slug:
+                            $ref: '#/components/schemas/Slug'
+                        created_at:
+                            type: string
+                            format: date-time
+                        updated_at:
+                            type: string
+                            format: date-time
+        ActivityEntry:
+            type: object
+            additionalProperties: false
+            required:
+                - id
+                - type
+                - attributes
+            properties:
+                id:
+                    type: string
+                    format: uuid
+                type:
+                    type: string
+                    enum:
+                        - activity_entries
+                attributes:
+                    type: object
+                    additionalProperties: false
+                    required:
+                        - event
+                        - actor
+                        - subject_id
+                        - data
+                        - occurred_at
+                    properties:
+                        event:
+                            $ref: '#/components/schemas/EventName'
+                        actor:
+                            $ref: '#/components/schemas/Principal'
+                        subject_id:
+                            type: string
+                            description: 'The id of the record that changed.'
+                        data:
+                            type: object
+                            description: 'Depends on the event.'
+                            additionalProperties: true
+                        occurred_at:
+                            type: string
+                            format: date-time
+        Usage:
+            description: 'Updated a moment after each change.'
+            type: object
+            additionalProperties: false
+            required:
+                - id
+                - type
+                - attributes
+            properties:
+                id:
+                    type: string
+                    format: uuid
+                type:
+                    type: string
+                    enum:
+                        - tenant_usages
+                attributes:
+                    type: object
+                    additionalProperties: false
+                    required:
+                        - members
+                        - workspaces
+                        - api_clients
+                    properties:
+                        members:
+                            type: integer
+                            minimum: 0
+                        workspaces:
+                            type: integer
+                            minimum: 0
+                        api_clients:
+                            type: integer
+                            minimum: 0
+        Notification:
+            type: object
+            additionalProperties: false
+            required:
+                - id
+                - type
+                - attributes
+            properties:
+                id:
+                    type: string
+                    format: uuid
+                type:
+                    type: string
+                    enum:
+                        - member_notifications
+                attributes:
+                    type: object
+                    additionalProperties: false
+                    required:
+                        - event
+                        - data
+                        - read_at
+                        - occurred_at
+                    properties:
+                        event:
+                            $ref: '#/components/schemas/EventName'
+                        data:
+                            type: object
+                            description: 'Depends on the event.'
+                            additionalProperties: true
+                        read_at:
+                            type: string
+                            format: date-time
+                            nullable: true
+                        occurred_at:
+                            type: string
+                            format: date-time
+        Role:
+            type: string
+            enum:
+                - owner
+                - admin
+                - member
+        Slug:
+            type: string
+            maxLength: 63
+            pattern: '^[a-z0-9]+(?:-[a-z0-9]+)*$'
+        EventName:
+            type: string
+            enum:
+                - tenant.created
+                - tenant.deleted
+                - member.added
+                - member.role_changed
+                - member.removed
+                - api_client.created
+                - api_client.revoked
+                - workspace.created
+                - workspace.renamed
+                - workspace.deleted
+        Principal:
+            type: object
+            additionalProperties: false
+            required:
+                - type
+                - id
+            properties:
+                type:
+                    type: string
+                    enum:
+                        - user
+                        - client
+                id:
+                    type: string
+        JsonApi:
+            type: object
+            additionalProperties: false
+            required:
+                - version
+            properties:
+                version:
+                    type: string
+                    enum:
+                        - '1.1'
+        PageLinks:
+            description: 'Follow "next" until it is null. "first" and "last" are always null.'
+            type: object
+            additionalProperties: false
+            required:
+                - first
+                - last
+                - prev
+                - next
+            properties:
+                first:
+                    type: string
+                    format: uri
+                    nullable: true
+                last:
+                    type: string
+                    format: uri
+                    nullable: true
+                prev:
+                    type: string
+                    format: uri
+                    nullable: true
+                next:
+                    type: string
+                    format: uri
+                    nullable: true
+        PageMeta:
+            type: object
+            additionalProperties: false
+            required:
+                - path
+                - per_page
+                - next_cursor
+                - prev_cursor
+            properties:
+                path:
+                    type: string
+                    format: uri
+                per_page:
+                    type: integer
+                    minimum: 1
+                    maximum: 100
+                next_cursor:
+                    type: string
+                    nullable: true
+                prev_cursor:
+                    type: string
+                    nullable: true
+        Error:
+            type: object
+            additionalProperties: false
+            required:
+                - status
+                - title
+            properties:
+                status:
+                    type: string
+                    description: 'The HTTP status code.'
+                title:
+                    type: string
+                detail:
+                    type: string
+                source:
+                    $ref: '#/components/schemas/ErrorSource'
+        ErrorSource:
+            type: object
+            additionalProperties: false
+            properties:
+                pointer:
+                    type: string
+                    description: 'The field in the request body, such as /name.'
+                parameter:
+                    type: string
+                    description: 'The query parameter, such as page[size].'
+        Errors:
+            type: object
+            additionalProperties: false
+            required:
+                - jsonapi
+                - errors
+            properties:
+                jsonapi:
+                    $ref: '#/components/schemas/JsonApi'
+                errors:
+                    type: array
+                    minItems: 1
+                    items:
+                        $ref: '#/components/schemas/Error'

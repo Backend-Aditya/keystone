@@ -22,6 +22,7 @@ use Laravel\Passport\ClientRepository;
 use RdKafka\Conf;
 use RdKafka\KafkaConsumer;
 use RdKafka\TopicPartition;
+use Tests\OpenApiContract;
 use Tests\RefreshTenantDatabase;
 use Tests\TestCase;
 
@@ -229,7 +230,7 @@ function startNewRequest(): void
 }
 
 /**
- * Send an API request, authenticated only by the given token.
+ * Send an API request, authenticated only by the given token, and check the response against openapi.yaml.
  *
  * @param  array<string, mixed>  $data
  */
@@ -239,5 +240,5 @@ function api(string $method, string $uri, ?string $token = null, array $data = [
 
     $test = $token === null ? test()->withoutToken() : test()->withToken($token);
 
-    return $test->json($method, "/api/v1{$uri}", $data);
+    return tap($test->json($method, "/api/v1{$uri}", $data), OpenApiContract::assertDescribes(...));
 }

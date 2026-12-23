@@ -27,9 +27,13 @@ Route::middleware(['principal', 'tenant'])->prefix('tenants/{tenant}')->whereUui
         ->middleware(CheckToken::using('members:read'))
         ->name('members.index');
     Route::apiResource('members', MemberController::class)
-        ->only(['store', 'update', 'destroy'])
+        ->only(['store', 'destroy'])
         ->whereUuid('member')
         ->middleware(CheckToken::using('members:write'));
+    Route::patch('members/{member}', [MemberController::class, 'update'])
+        ->whereUuid('member')
+        ->middleware(CheckToken::using('members:write'))
+        ->name('members.update');
 
     Route::get('api-clients', [ApiClientController::class, 'index'])
         ->middleware(CheckToken::using('clients:read'))

@@ -9,6 +9,9 @@ Route::middleware(['principal', 'tenant'])->prefix('tenants/{tenant}')->whereUui
         ->only(['index', 'show'])
         ->middleware(CheckToken::using('workspaces:read'));
     Route::apiResource('workspaces', WorkspaceController::class)
-        ->only(['store', 'update', 'destroy'])
+        ->only(['store', 'destroy'])
         ->middleware(CheckToken::using('workspaces:write'));
+    Route::patch('workspaces/{workspace}', [WorkspaceController::class, 'update'])
+        ->middleware(CheckToken::using('workspaces:write'))
+        ->name('workspaces.update');
 });

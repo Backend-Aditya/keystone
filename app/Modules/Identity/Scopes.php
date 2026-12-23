@@ -16,5 +16,7 @@ final class Scopes
         'workspaces:write' => 'Create, change and delete workspaces',
         'activity:read' => 'View the activity of your organisations',
         'usage:read' => 'View the usage of your organisations',
+        'notifications:read' => 'View your notifications',
+        'notifications:write' => 'Mark your notifications as read',
     ];
 }

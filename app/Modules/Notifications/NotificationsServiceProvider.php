@@ -3,10 +3,13 @@
 namespace App\Modules\Notifications;
 
 use App\Modules\Notifications\Consumers\CountUsage;
+use App\Modules\Notifications\Consumers\NotifyMembers;
 use App\Modules\Notifications\Consumers\RecordActivity;
 use App\Modules\Notifications\Models\ActivityEntry;
+use App\Modules\Notifications\Models\MemberNotification;
 use App\Modules\Notifications\Models\TenantUsage;
 use App\Modules\Notifications\Policies\ActivityEntryPolicy;
+use App\Modules\Notifications\Policies\MemberNotificationPolicy;
 use App\Modules\Notifications\Policies\TenantUsagePolicy;
 use App\Modules\Tenancy\Contracts\TenantEventHandlers;
 use Illuminate\Support\Facades\Gate;
@@ -23,8 +26,10 @@ class NotificationsServiceProvider extends ServiceProvider
 
         $handlers->register('activity', RecordActivity::class);
         $handlers->register('usage', CountUsage::class);
+        $handlers->register('notifications', NotifyMembers::class);
 
         Gate::policy(ActivityEntry::class, ActivityEntryPolicy::class);
+        Gate::policy(MemberNotification::class, MemberNotificationPolicy::class);
         Gate::policy(TenantUsage::class, TenantUsagePolicy::class);
     }
 }

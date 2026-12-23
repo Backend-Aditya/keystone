@@ -5,4 +5,5 @@ use Illuminate\Support\Facades\Route;
 Route::name('api.')->group(function () {
     require app_path('Modules/Identity/routes.php');
     require app_path('Modules/Tenancy/routes.php');
+    require app_path('Modules/Workspaces/routes.php');
 });

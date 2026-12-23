@@ -4,6 +4,7 @@ use App\Http\Middleware\HandleAppearance;
 use App\Http\Middleware\HandleInertiaRequests;
 use App\Modules\Identity\Http\Middleware\AuthenticatePrincipal;
 use App\Modules\Tenancy\Http\Middleware\EstablishTenantContext;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -41,4 +42,9 @@ return Application::configure(basePath: dirname(__DIR__))
         $exceptions->shouldRenderJsonWhen(
             fn (Request $request) => $request->is('api/*') || $request->expectsJson(),
         );
+
+        // Validation catches duplicates first, so this means a simultaneous request won.
+        $exceptions->render(fn (UniqueConstraintViolationException $e, Request $request) => $request->is('api/*')
+            ? response()->json(['message' => 'This conflicts with an existing record.'], 409)
+            : null);
     })->create();

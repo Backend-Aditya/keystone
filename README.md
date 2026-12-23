@@ -34,5 +34,9 @@ Run `php artisan route:list --path=api` to see every route.
 ## Status
 
 - [x] Milestone 1: modules, tenancy, row-level security and Passport
-
-The remaining milestones are in [`keystone-build-plan.md`](keystone-build-plan.md).
+- [ ] Milestone 2: outbox, Kafka relay, safe consumers, read models and notifications
+- [ ] Milestone 3: OpenAPI spec, rate limits, usage metering and audit log
+- [ ] Milestone 4: Octane with FrankenPHP, caching, read replica and state-leak tests
+- [ ] Milestone 5: OpenTelemetry, dashboards, service-level objectives and load tests
+- [ ] Milestone 6: Terraform for AWS, blue-green releases and zero-downtime migrations
+- [ ] Milestone 7: architecture diagram, decision records and demo

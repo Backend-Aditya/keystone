@@ -8,7 +8,7 @@
 
 **Tech Stack:** PHP 8.5, Laravel 13, PostgreSQL 17, PgBouncer (transaction pooling), Laravel Passport 13, Pest 5, Inertia/React for the OAuth consent page only.
 
-**Spec:** `keystone-build-plan.md`, Project 1, milestone 1 ("modules, tenancy, row-level security, Passport").
+**Spec:** the Keystone build plan (kept outside this repository), milestone 1 ("modules, tenancy, row-level security, Passport").
 
 **Later milestones** (outbox/Kafka, API polish, Octane, observability, Terraform, README/demo) each get their own plan once the previous one is finished.
 

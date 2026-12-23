@@ -1,0 +1,22 @@
+-- Local development and CI only. Passwords equal the role names.
+
+-- Owns the schema and runs migrations. Not a superuser, so FORCE ROW LEVEL SECURITY applies to it too.
+CREATE ROLE keystone_owner LOGIN PASSWORD 'keystone_owner' NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE;
+
+-- The role the application connects as. Owns nothing and cannot bypass row-level security.
+CREATE ROLE keystone_app LOGIN PASSWORD 'keystone_app' NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE;
+
+CREATE DATABASE keystone OWNER keystone_owner;
+CREATE DATABASE keystone_test OWNER keystone_owner;
+
+\connect keystone
+ALTER SCHEMA public OWNER TO keystone_owner;
+GRANT USAGE ON SCHEMA public TO keystone_app;
+ALTER DEFAULT PRIVILEGES FOR ROLE keystone_owner IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO keystone_app;
+ALTER DEFAULT PRIVILEGES FOR ROLE keystone_owner IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO keystone_app;
+
+\connect keystone_test
+ALTER SCHEMA public OWNER TO keystone_owner;
+GRANT USAGE ON SCHEMA public TO keystone_app;
+ALTER DEFAULT PRIVILEGES FOR ROLE keystone_owner IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO keystone_app;
+ALTER DEFAULT PRIVILEGES FOR ROLE keystone_owner IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO keystone_app;

@@ -62,6 +62,8 @@ export default defineConfig({
         ignorePatterns: [
             '.github/**',
             'composer.json',
+            'docs/**',
+            'keystone-build-plan.md',
             'resources/js/components/ui/*',
             'resources/views/mail/*',
         ],

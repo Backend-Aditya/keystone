@@ -10,3 +10,4 @@ Artisan::command('inspire', function () {
 
 Schedule::command('events:prune')->daily();
 Schedule::command('usage:flush')->everyMinute();
+Schedule::command('audit:verify')->daily();

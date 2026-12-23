@@ -99,6 +99,18 @@ return [
 
     'key' => env('APP_KEY'),
 
+    /*
+    |--------------------------------------------------------------------------
+    | Audit Key
+    |--------------------------------------------------------------------------
+    |
+    | The secret that signs the audit log. Keep it out of the database, and do
+    | not change it: every entry written with the old key would fail to verify.
+    |
+    */
+
+    'audit_key' => env('AUDIT_KEY', ''),
+
     'previous_keys' => [
         ...array_filter(
             explode(',', (string) env('APP_PREVIOUS_KEYS', '')),

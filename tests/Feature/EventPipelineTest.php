@@ -1,7 +1,9 @@
 <?php
 
 use App\Models\User;
+use App\Modules\Notifications\Audit\AuditChain;
 use App\Modules\Notifications\Models\ActivityEntry;
+use App\Modules\Notifications\Models\AuditEntry;
 use App\Modules\Tenancy\Models\Tenant;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
@@ -29,6 +31,7 @@ afterEach(function () {
 
     DB::purge('pgsql_relay');
     DB::connection('pgsql_relay')->table('outbox')->delete();
+    DB::connection('pgsql_owner')->statement('truncate audit_entries');
     DB::table('oauth_access_tokens')->delete();
     DB::table('oauth_clients')->delete();
     DB::table('users')->delete();
@@ -94,7 +97,7 @@ it('loses and repeats nothing when the relay and the consumers crash', function 
     crashRelay();
     $this->artisan('events:relay --stop-when-empty')->assertSuccessful();
 
-    foreach (['activity', 'usage', 'notifications'] as $consumer) {
+    foreach (['activity', 'usage', 'notifications', 'audit'] as $consumer) {
         crashConsumer($consumer);
         $this->artisan("events:consume {$consumer} --stop-when-empty")->assertSuccessful();
     }
@@ -107,11 +110,15 @@ it('loses and repeats nothing when the relay and the consumers crash', function 
         $recorded = array_column(recordedEvents($tenant), 'id');
         $applied = inTenant($tenant, fn () => ActivityEntry::query()->orderBy('id')->pluck('event_id')->all());
 
+        $audited = inTenant($tenant, fn () => AuditEntry::query()->orderBy('sequence')->pluck('event_id')->all());
+
         expect($recorded)->toHaveCount(11)
-            ->and($applied)->toBe($recorded);
+            ->and($applied)->toBe($recorded)
+            ->and($audited)->toBe($recorded)
+            ->and(inTenant($tenant, fn () => app(AuditChain::class)->verify()->brokenAt))->toBeNull();
 
         api('GET', "/tenants/{$tenant->id}/usage", $this->token)
-            ->assertJsonPath('data.attributes', ['members' => 2, 'workspaces' => 2, 'api_clients' => 0]);
+            ->assertJsonPath('data.attributes', ['members' => 2, 'workspaces' => 2, 'api_clients' => 0, 'api_requests' => ['today' => 0, 'this_month' => 0]]);
         api('GET', "/tenants/{$tenant->id}/notifications", userToken($this->member, ['notifications:read']))
             ->assertJsonPath('data.*.attributes.event', ['member.role_changed', 'member.added']);
     }

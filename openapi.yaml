@@ -23,6 +23,7 @@ tags:
     - name: 'API clients'
     - name: Workspaces
     - name: Activity
+    - name: 'Audit log'
     - name: Usage
     - name: Notifications
 paths:
@@ -461,6 +462,7 @@ paths:
                                             - 'workspaces:read'
                                             - 'workspaces:write'
                                             - 'activity:read'
+                                            - 'audit:read'
                                             - 'usage:read'
             responses:
                 201:
@@ -784,6 +786,54 @@ paths:
                     $ref: '#/components/responses/NotFound'
                 429:
                     $ref: '#/components/responses/TooManyRequests'
+    '/api/v1/tenants/{tenant}/audit-log':
+        parameters:
+            - $ref: '#/components/parameters/Tenant'
+        get:
+            operationId: listAuditLog
+            tags:
+                - 'Audit log'
+            summary: 'List the audit log, newest first'
+            description: 'For owners, admins and API clients.'
+            security:
+                - oauth2:
+                      - 'audit:read'
+            parameters:
+                - $ref: '#/components/parameters/Page'
+            responses:
+                200:
+                    description: 'A page of the audit log.'
+                    content:
+                        application/vnd.api+json:
+                            schema:
+                                type: object
+                                additionalProperties: false
+                                required:
+                                    - data
+                                    - links
+                                    - meta
+                                    - jsonapi
+                                properties:
+                                    data:
+                                        type: array
+                                        items:
+                                            $ref: '#/components/schemas/AuditEntry'
+                                    links:
+                                        $ref: '#/components/schemas/PageLinks'
+                                    meta:
+                                        $ref: '#/components/schemas/PageMeta'
+                                    jsonapi:
+                                        $ref: '#/components/schemas/JsonApi'
+                400:
+                    $ref: '#/components/responses/BadRequest'
+                401:
+                    $ref: '#/components/responses/Unauthorized'
+                403:
+                    $ref: '#/components/responses/Forbidden'
+                404:
+                    $ref: '#/components/responses/NotFound'
+                429:
+                    $ref: '#/components/responses/TooManyRequests'
     '/api/v1/tenants/{tenant}/usage':
         parameters:
             - $ref: '#/components/parameters/Tenant'
@@ -940,6 +990,7 @@ components:
                         'workspaces:read': 'View workspaces'
                         'workspaces:write': 'Create, change and delete workspaces'
                         'activity:read': 'View the activity of your organisations'
+                        'audit:read': 'View the audit log of your organisations'
                         'usage:read': 'View the usage of your organisations'
                         'notifications:read': 'View your notifications'
                         'notifications:write': 'Mark your notifications as read'
@@ -951,6 +1002,7 @@ components:
                         'workspaces:read': 'View workspaces'
                         'workspaces:write': 'Create, change and delete workspaces'
                         'activity:read': 'View the activity of your organisations'
+                        'audit:read': 'View the audit log of your organisations'
                         'usage:read': 'View the usage of your organisations'
     parameters:
         Tenant:
@@ -1246,6 +1298,62 @@ components:
                         occurred_at:
                             type: string
                             format: date-time
+        AuditEntry:
+            description: 'Each entry holds the hash of the one before it. The server signs the hashes with a secret key.'
+            type: object
+            additionalProperties: false
+            required:
+                - id
+                - type
+                - attributes
+            properties:
+                id:
+                    type: string
+                    format: uuid
+                type:
+                    type: string
+                    enum:
+                        - audit_entries
+                attributes:
+                    type: object
+                    additionalProperties: false
+                    required:
+                        - sequence
+                        - event_id
+                        - event
+                        - actor
+                        - subject_id
+                        - data
+                        - occurred_at
+                        - previous_hash
+                        - hash
+                    properties:
+                        sequence:
+                            type: integer
+                            minimum: 1
+                        event_id:
+                            type: string
+                            format: uuid
+                        event:
+                            $ref: '#/components/schemas/EventName'
+                        actor:
+                            $ref: '#/components/schemas/Principal'
+                        subject_id:
+                            type: string
+                            description: 'The id of the record that changed.'
+                        data:
+                            type: object
+                            description: 'Depends on the event.'
+                            additionalProperties: true
+                        occurred_at:
+                            type: string
+                            format: date-time
+                        previous_hash:
+                            type: string
+                            pattern: '^[0-9a-f]{64}$'
+                        hash:
+                            type: string
+                            pattern: '^[0-9a-f]{64}$'
         Usage:
             description: 'Updated a moment after each change.'
             type: object

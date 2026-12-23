@@ -9,7 +9,7 @@ use App\Modules\Workspaces\Models\Workspace;
 beforeEach(function () {
     $this->owner = User::factory()->create();
     $this->tenant = createTenant($this->owner);
-    $this->token = userToken($this->owner, ['members:read', 'clients:read', 'workspaces:read', 'activity:read', 'notifications:read']);
+    $this->token = userToken($this->owner, ['members:read', 'clients:read', 'workspaces:read', 'activity:read', 'audit:read', 'notifications:read']);
 });
 
 /**
@@ -23,7 +23,7 @@ function fillList(string $list): void
         'members' => array_map(fn () => addMember($test->tenant, User::factory()->create()), range(1, 2)),
         'api-clients' => inTenant($test->tenant, fn () => ApiClient::factory()->count(3)->create()),
         'workspaces' => inTenant($test->tenant, fn () => Workspace::factory()->count(3)->create()),
-        'activity' => deliver('activity', ...array_map(
+        'activity', 'audit-log' => deliver($list === 'activity' ? 'activity' : 'audit', ...array_map(
             fn () => tenantEvent($test->tenant, TenantEventType::WorkspaceCreated, ['name' => 'Design']),
             range(1, 3),
         )),
@@ -37,6 +37,7 @@ $lists = [
     'api-clients' => ['api-clients', false],
     'workspaces' => ['workspaces', false],
     'activity' => ['activity', true],
+    'audit-log' => ['audit-log', true],
     'notifications' => ['notifications', true],
 ];
 
@@ -65,7 +66,7 @@ it('returns 50 records when no size is given', function () {
 });
 
 it('rejects an invalid page', function (string $query, string $parameter) {
-    foreach (['members', 'api-clients', 'workspaces', 'activity', 'notifications'] as $list) {
+    foreach (['members', 'api-clients', 'workspaces', 'activity', 'audit-log', 'notifications'] as $list) {
         api('GET', "/tenants/{$this->tenant->id}/{$list}?{$query}", $this->token)
             ->assertBadRequest()
             ->assertJsonPath('errors.0.source.parameter', $parameter);

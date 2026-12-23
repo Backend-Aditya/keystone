@@ -2,6 +2,7 @@
 
 namespace App\Modules\Tenancy\Events;
 
+use App\Modules\Tenancy\Contracts\OutlivesTenant;
 use App\Modules\Tenancy\Contracts\TenantContext;
 use App\Modules\Tenancy\Contracts\TenantEvent;
 use App\Modules\Tenancy\Contracts\TenantEventHandlers;
@@ -20,7 +21,15 @@ final readonly class IdempotentEventRunner
      */
     public function run(string $consumer, TenantEvent $event): bool
     {
-        return $this->context->run($event->tenantId, function () use ($consumer, $event): bool {
+        $handler = $this->handlers->for($consumer);
+
+        if ($handler instanceof OutlivesTenant) {
+            $this->context->run($event->tenantId, fn () => $handler->handle($event));
+
+            return true;
+        }
+
+        return $this->context->run($event->tenantId, function () use ($consumer, $event, $handler): bool {
             // The lock keeps the tenant from being deleted before this transaction ends.
             if (Tenant::query()->whereKey($event->tenantId)->lock('for key share')->first() === null) {
                 return false;
@@ -34,7 +43,7 @@ final readonly class IdempotentEventRunner
             ]) === 1;
 
             if ($isNew) {
-                $this->handlers->for($consumer)->handle($event);
+                $handler->handle($event);
             }
 
             return $isNew;

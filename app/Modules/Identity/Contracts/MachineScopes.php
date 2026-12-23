@@ -14,6 +14,7 @@ final class MachineScopes
         'workspaces:read',
         'workspaces:write',
         'activity:read',
+        'audit:read',
         'usage:read',
     ];
 }

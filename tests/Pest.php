@@ -72,6 +72,11 @@ function userPrincipal(User $user): Principal
     return new Principal(PrincipalType::User, (string) $user->id);
 }
 
+function systemPrincipal(): Principal
+{
+    return new Principal(PrincipalType::System, 'console');
+}
+
 /**
  * Read the events in the tenant's outbox, oldest first.
  *

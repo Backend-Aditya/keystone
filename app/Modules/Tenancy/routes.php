@@ -19,6 +19,9 @@ Route::middleware(['principal', 'tenant'])->prefix('tenants/{tenant}')->whereUui
     Route::get('/', [TenantController::class, 'show'])
         ->middleware(CheckToken::using('tenants:read'))
         ->name('tenants.show');
+    Route::delete('/', [TenantController::class, 'destroy'])
+        ->middleware(CheckToken::using('tenants:write'))
+        ->name('tenants.destroy');
 
     Route::get('members', [MemberController::class, 'index'])
         ->middleware(CheckToken::using('members:read'))

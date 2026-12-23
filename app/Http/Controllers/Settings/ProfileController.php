@@ -60,7 +60,7 @@ class ProfileController extends Controller
 
         if (! $removed) {
             throw ValidationException::withMessages([
-                'password' => __('Transfer ownership of your tenants before deleting your account.'),
+                'password' => __('Transfer or delete the tenants you own before deleting your account.'),
             ]);
         }
 

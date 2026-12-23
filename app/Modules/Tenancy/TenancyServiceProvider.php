@@ -7,8 +7,10 @@ use App\Modules\Tenancy\Contracts\TenantAccess;
 use App\Modules\Tenancy\Contracts\TenantContext;
 use App\Modules\Tenancy\Models\ApiClient;
 use App\Modules\Tenancy\Models\Membership;
+use App\Modules\Tenancy\Models\Tenant;
 use App\Modules\Tenancy\Policies\ApiClientPolicy;
 use App\Modules\Tenancy\Policies\MembershipPolicy;
+use App\Modules\Tenancy\Policies\TenantPolicy;
 use App\Modules\Tenancy\Services\CurrentTenantAccess;
 use App\Modules\Tenancy\Services\LockingOwnerSafeRemoval;
 use App\Modules\Tenancy\Services\PostgresTenantContext;
@@ -37,5 +39,6 @@ class TenancyServiceProvider extends ServiceProvider
 
         Gate::policy(ApiClient::class, ApiClientPolicy::class);
         Gate::policy(Membership::class, MembershipPolicy::class);
+        Gate::policy(Tenant::class, TenantPolicy::class);
     }
 }

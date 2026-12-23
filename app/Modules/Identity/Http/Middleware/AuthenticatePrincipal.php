@@ -25,6 +25,11 @@ class AuthenticatePrincipal extends ValidateToken
      */
     public function handle(Request $request, Closure $next, string ...$params): Response
     {
+        // Passport also accepts a browser cookie, which stands for a login session and has no token to scope or revoke.
+        if (! $request->bearerToken()) {
+            throw new AuthenticationException;
+        }
+
         Auth::shouldUse('api');
 
         $accessToken = $this->validateToken($request);

@@ -135,7 +135,7 @@ test('a sole tenant owner cannot delete their account', function () {
         ->from(route('profile.edit'))
         ->delete(route('profile.destroy'), ['password' => 'password'])
         ->assertRedirect(route('profile.edit'))
-        ->assertSessionHasErrors(['password' => 'Transfer ownership of your tenants before deleting your account.']);
+        ->assertSessionHasErrors(['password' => 'Transfer or delete the tenants you own before deleting your account.']);
 
     expect($user->fresh())->not->toBeNull();
 });

@@ -7,7 +7,7 @@ final class Scopes
     /** @var array<string, string> */
     public const array ALL = [
         'tenants:read' => 'View your organisations',
-        'tenants:write' => 'Create organisations',
+        'tenants:write' => 'Create and delete organisations',
         'members:read' => 'View members',
         'members:write' => 'Add, change and remove members',
         'clients:read' => 'View API clients',

@@ -92,3 +92,16 @@ it('returns 404 for another tenant\'s client', function () {
 
     api('DELETE', "{$this->url}/{$foreign->id}", userToken($this->owner, CLIENT_SCOPES))->assertNotFound();
 });
+
+it('returns 404 when revoking a client twice, and keeps the original revocation time', function () {
+    $token = userToken($this->owner, CLIENT_SCOPES);
+    $id = api('POST', $this->url, $token, ['name' => 'Billing', 'scopes' => ['tenants:read']])->json('data.id');
+    $revokedAt = fn () => inTenant($this->tenant, fn () => ApiClient::query()->findOrFail($id)->revoked_at);
+
+    api('DELETE', "{$this->url}/{$id}", $token)->assertNoContent();
+    $original = $revokedAt();
+    $this->travel(1)->minutes();
+    api('DELETE', "{$this->url}/{$id}", $token)->assertNotFound();
+
+    expect($revokedAt())->toEqual($original);
+});

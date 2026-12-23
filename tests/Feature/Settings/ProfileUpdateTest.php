@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\User;
+use App\Modules\Tenancy\Contracts\TenantRole;
 
 test('profile page is displayed', function () {
     $user = User::factory()->create();
@@ -123,4 +124,30 @@ test('correct password must be provided to delete account', function () {
         ->assertRedirect(route('profile.edit'));
 
     expect($user->fresh())->not->toBeNull();
+});
+
+test('a sole tenant owner cannot delete their account', function () {
+    $user = User::factory()->create();
+    createTenant($user);
+
+    $this
+        ->actingAs($user)
+        ->from(route('profile.edit'))
+        ->delete(route('profile.destroy'), ['password' => 'password'])
+        ->assertRedirect(route('profile.edit'))
+        ->assertSessionHasErrors(['password' => 'Transfer ownership of your tenants before deleting your account.']);
+
+    expect($user->fresh())->not->toBeNull();
+});
+
+test('a co-owner can delete their account', function () {
+    $user = User::factory()->create();
+    addMember(createTenant(), $user, TenantRole::Owner);
+
+    $this
+        ->actingAs($user)
+        ->delete(route('profile.destroy'), ['password' => 'password'])
+        ->assertRedirect(route('home'));
+
+    expect($user->fresh())->toBeNull();
 });

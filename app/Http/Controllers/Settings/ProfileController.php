@@ -5,10 +5,12 @@ namespace App\Http\Controllers\Settings;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Settings\ProfileDeleteRequest;
 use App\Http\Requests\Settings\ProfileUpdateRequest;
+use App\Modules\Tenancy\Contracts\SoleOwnerCheck;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -46,9 +48,15 @@ class ProfileController extends Controller
     /**
      * Delete the user's profile.
      */
-    public function destroy(ProfileDeleteRequest $request): RedirectResponse
+    public function destroy(ProfileDeleteRequest $request, SoleOwnerCheck $owners): RedirectResponse
     {
         $user = $request->user();
+
+        if ($owners->isSoleOwnerOfAnyTenant($user->id)) {
+            throw ValidationException::withMessages([
+                'password' => __('Transfer ownership of your tenants before deleting your account.'),
+            ]);
+        }
 
         Auth::logout();
 

@@ -60,6 +60,8 @@ return [
                 'options' => [
                     // "latest" would skip events published before a consumer group first runs.
                     'auto.offset.reset' => env('KAFKA_OFFSET_RESET', 'earliest'),
+                    // How soon a consumer notices a topic created after it started. The default is 5 minutes.
+                    'topic.metadata.refresh.interval.ms' => '5000',
                 ],
             ],
         ],

@@ -76,6 +76,7 @@ php artisan events:relay
 php artisan events:consume activity
 php artisan events:consume usage
 php artisan events:consume notifications
+php artisan schedule:work   # deletes old events every day; use cron in production
 ```
 
 ## API

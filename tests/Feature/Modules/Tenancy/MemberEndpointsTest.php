@@ -48,6 +48,15 @@ it('rejects an unknown email', function () {
         ->assertJsonValidationErrors(['email' => 'No user has this email address.']);
 });
 
+it('rejects an unverified user, who may not own the email address', function () {
+    $user = User::factory()->unverified()->create();
+
+    api('POST', $this->url, userToken($this->owner, MEMBER_SCOPES), ['email' => $user->email, 'role' => 'admin'])
+        ->assertJsonValidationErrors(['email' => 'No user has this email address.']);
+
+    expect(storedRole($user))->toBeNull();
+});
+
 it('rejects a user who is already a member', function () {
     api('POST', $this->url, userToken($this->owner, MEMBER_SCOPES), ['email' => $this->owner->email, 'role' => 'member'])
         ->assertJsonValidationErrors(['email' => 'This user is already a member.']);

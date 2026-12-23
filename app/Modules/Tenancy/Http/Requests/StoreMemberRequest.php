@@ -53,10 +53,11 @@ class StoreMemberRequest extends FormRequest
     }
 
     /**
+     * Ignore unverified users: anyone can register with an email address they do not own.
      * Emails are stored in lowercase.
      */
     private function findUser(string $email): ?User
     {
-        return User::query()->firstWhere('email', Str::lower($email));
+        return User::query()->whereNotNull('email_verified_at')->firstWhere('email', Str::lower($email));
     }
 }

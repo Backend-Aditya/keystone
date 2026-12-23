@@ -2,7 +2,7 @@
 
 namespace App\Modules\Tenancy;
 
-use App\Modules\Tenancy\Contracts\SoleOwnerCheck;
+use App\Modules\Tenancy\Contracts\OwnerSafeRemoval;
 use App\Modules\Tenancy\Contracts\TenantAccess;
 use App\Modules\Tenancy\Contracts\TenantContext;
 use App\Modules\Tenancy\Models\ApiClient;
@@ -10,7 +10,7 @@ use App\Modules\Tenancy\Models\Membership;
 use App\Modules\Tenancy\Policies\ApiClientPolicy;
 use App\Modules\Tenancy\Policies\MembershipPolicy;
 use App\Modules\Tenancy\Services\CurrentTenantAccess;
-use App\Modules\Tenancy\Services\DatabaseSoleOwnerCheck;
+use App\Modules\Tenancy\Services\LockingOwnerSafeRemoval;
 use App\Modules\Tenancy\Services\PostgresTenantContext;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\ServiceProvider;
@@ -25,7 +25,7 @@ class TenancyServiceProvider extends ServiceProvider
         $this->app->scoped(TenantContext::class, PostgresTenantContext::class);
         $this->app->scoped(CurrentTenantAccess::class);
         $this->app->bind(TenantAccess::class, CurrentTenantAccess::class);
-        $this->app->bind(SoleOwnerCheck::class, DatabaseSoleOwnerCheck::class);
+        $this->app->bind(OwnerSafeRemoval::class, LockingOwnerSafeRemoval::class);
     }
 
     /**

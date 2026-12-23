@@ -14,6 +14,7 @@
         "laravel/chisel": "^0.1.0",
         "laravel/fortify": "^1.45.0",
         "laravel/framework": "^13.17",
+        "laravel/passport": "13.14",
         "laravel/tinker": "^3.0",
         "laravel/wayfinder": "^0.1.14"
     },
@@ -48,6 +49,7 @@
             "@php -r \"file_exists('.env') || copy('.env.example', '.env');\"",
             "@php artisan key:generate",
             "@php artisan migrate --force --database=pgsql_owner",
+            "@php -r \"file_exists('storage/oauth-private.key') || passthru('php artisan passport:keys');\"",
             "npm install",
             "npm run build"
         ],

@@ -1,10 +1,16 @@
 <?php
 
 use App\Models\User;
+use App\Modules\Identity\Contracts\MachineClients;
+use App\Modules\Identity\Contracts\MachineCredentials;
 use App\Modules\Tenancy\Contracts\TenantContext;
 use App\Modules\Tenancy\Contracts\TenantRole;
 use App\Modules\Tenancy\Models\Membership;
 use App\Modules\Tenancy\Models\Tenant;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Once;
+use Illuminate\Testing\TestResponse;
+use Laravel\Passport\ClientRepository;
 use Tests\RefreshTenantDatabase;
 use Tests\TestCase;
 
@@ -44,4 +50,76 @@ function addMember(Tenant $tenant, User $user, TenantRole $role = TenantRole::Me
 function inTenant(Tenant $tenant, Closure $callback): mixed
 {
     return app(TenantContext::class)->run($tenant->id, $callback);
+}
+
+/**
+ * Issue a real access token to a user.
+ *
+ * @param  list<string>  $scopes
+ */
+function userToken(User $user, array $scopes = []): string
+{
+    app(ClientRepository::class)->createPersonalAccessGrantClient('Tests', 'users');
+
+    return $user->createToken('Tests', $scopes)->accessToken;
+}
+
+/**
+ * Issue a real access token to a machine client through the token endpoint.
+ *
+ * @param  list<string>  $scopes
+ */
+function machineToken(MachineCredentials $credentials, array $scopes = []): string
+{
+    return requestMachineToken($credentials->clientId, $credentials->secret, $scopes)
+        ->assertOk()
+        ->json('access_token');
+}
+
+/**
+ * @param  list<string>  $scopes
+ */
+function requestMachineToken(string $clientId, string $secret, array $scopes = []): TestResponse
+{
+    startNewRequest();
+
+    return test()->postJson('/oauth/token', [
+        'grant_type' => 'client_credentials',
+        'client_id' => $clientId,
+        'client_secret' => $secret,
+        'scope' => implode(' ', $scopes),
+    ]);
+}
+
+/**
+ * Create a machine client that may request the given scopes.
+ *
+ * @param  list<string>  $scopes
+ */
+function createMachineClient(array $scopes = []): MachineCredentials
+{
+    return app(MachineClients::class)->create('Robot', $scopes);
+}
+
+/**
+ * Drop state that lives for one request in production but would survive between requests in a test.
+ */
+function startNewRequest(): void
+{
+    Auth::forgetGuards();
+    Once::flush();
+}
+
+/**
+ * Send an API request, authenticated only by the given token.
+ *
+ * @param  array<string, mixed>  $data
+ */
+function api(string $method, string $uri, ?string $token = null, array $data = []): TestResponse
+{
+    startNewRequest();
+
+    $test = $token === null ? test()->withoutToken() : test()->withToken($token);
+
+    return $test->json($method, "/api/v1{$uri}", $data);
 }

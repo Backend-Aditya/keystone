@@ -1,50 +1,47 @@
 <?php
 
+use App\Models\User;
+use App\Modules\Tenancy\Contracts\TenantContext;
+use App\Modules\Tenancy\Contracts\TenantRole;
+use App\Modules\Tenancy\Models\Membership;
+use App\Modules\Tenancy\Models\Tenant;
 use Tests\RefreshTenantDatabase;
 use Tests\TestCase;
-
-/*
-|--------------------------------------------------------------------------
-| Test Case
-|--------------------------------------------------------------------------
-|
-| The closure you provide to your test functions is always bound to a specific PHPUnit test
-| case class. By default, that class is "PHPUnit\Framework\TestCase". Of course, you may
-| need to change it using the "pest()" function to bind different classes or traits.
-|
-*/
 
 pest()->extend(TestCase::class)
     ->use(RefreshTenantDatabase::class)
     ->in('Feature');
 
-/*
-|--------------------------------------------------------------------------
-| Expectations
-|--------------------------------------------------------------------------
-|
-| When you're writing tests, you often need to check that values meet certain conditions. The
-| "expect()" function gives you access to a set of "expectations" methods that you can use
-| to assert different things. Of course, you may extend the Expectation API at any time.
-|
-*/
-
-expect()->extend('toBeOne', function () {
-    return $this->toBe(1);
-});
-
-/*
-|--------------------------------------------------------------------------
-| Functions
-|--------------------------------------------------------------------------
-|
-| While Pest is very powerful out-of-the-box, you may have some testing code specific to your
-| project that you don't want to repeat in every file. Here you can also expose helpers as
-| global functions to help you to reduce the number of lines of code in your test files.
-|
-*/
-
-function something()
+/**
+ * Create a tenant with one owner. Pass a user to choose the owner.
+ */
+function createTenant(?User $owner = null, string $name = 'Acme'): Tenant
 {
-    // ..
+    $tenant = new Tenant(['name' => $name]);
+    $tenant->id = $tenant->newUniqueId();
+
+    return inTenant($tenant, function () use ($tenant, $owner): Tenant {
+        $tenant->save();
+        addMember($tenant, $owner ?? User::factory()->create(), TenantRole::Owner);
+
+        return $tenant;
+    });
+}
+
+function addMember(Tenant $tenant, User $user, TenantRole $role = TenantRole::Member): Membership
+{
+    return inTenant($tenant, fn () => Membership::factory()->for($user)->create(['role' => $role]));
+}
+
+/**
+ * Run the callback with the given tenant active.
+ *
+ * @template TResult
+ *
+ * @param  Closure(): TResult  $callback
+ * @return TResult
+ */
+function inTenant(Tenant $tenant, Closure $callback): mixed
+{
+    return app(TenantContext::class)->run($tenant->id, $callback);
 }

@@ -3,6 +3,8 @@
 use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
+use Laravel\Passport\ApiTokenCookieFactory;
+use Laravel\Passport\Passport;
 
 beforeEach(function () {
     Route::prefix('api/v1')->middleware(['api', 'principal'])->get('test/principal', fn (Request $request) => [
@@ -40,4 +42,15 @@ it('revokes the current token', function () {
 
     api('DELETE', '/token', $token)->assertNoContent();
     api('GET', '/test/principal', $token)->assertUnauthorized();
+});
+
+it('returns 401 for Passport\'s browser cookie, because the API accepts only bearer tokens', function () {
+    $cookie = app(ApiTokenCookieFactory::class)->make(User::factory()->create()->id, 'csrf');
+
+    $this->withCredentials()
+        ->withCookie(Passport::cookie(), $cookie->getValue())
+        ->withHeader('X-CSRF-TOKEN', 'csrf');
+
+    api('GET', '/test/principal')->assertUnauthorized();
+    api('DELETE', '/token')->assertUnauthorized();
 });

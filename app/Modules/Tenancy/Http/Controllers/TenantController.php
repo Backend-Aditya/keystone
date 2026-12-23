@@ -3,15 +3,19 @@
 namespace App\Modules\Tenancy\Http\Controllers;
 
 use App\Http\Controllers\Controller;
+use App\Modules\Identity\Contracts\MachineClients;
 use App\Modules\Identity\Contracts\Principal;
 use App\Modules\Tenancy\Contracts\TenantContext;
 use App\Modules\Tenancy\Contracts\TenantRole;
 use App\Modules\Tenancy\Http\Requests\StoreTenantRequest;
 use App\Modules\Tenancy\Http\Resources\TenantResource;
+use App\Modules\Tenancy\Models\ApiClient;
 use App\Modules\Tenancy\Models\Membership;
 use App\Modules\Tenancy\Models\Tenant;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
+use Illuminate\Http\Response;
+use Illuminate\Support\Facades\Gate;
 
 class TenantController extends Controller
 {
@@ -55,5 +59,20 @@ class TenantController extends Controller
     public function show(Tenant $tenant): TenantResource
     {
         return new TenantResource($tenant);
+    }
+
+    /**
+     * Delete the tenant with everything in it, and disable its API clients.
+     */
+    public function destroy(Tenant $tenant, MachineClients $machineClients): Response
+    {
+        Gate::authorize('delete', $tenant);
+
+        ApiClient::query()->whereNull('revoked_at')->pluck('oauth_client_id')
+            ->each(fn (string $clientId) => $machineClients->revoke($clientId));
+
+        $tenant->delete();
+
+        return response()->noContent();
     }
 }

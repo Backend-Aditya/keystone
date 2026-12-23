@@ -83,3 +83,36 @@ it('returns 403 without the required scope', function () {
     api('POST', '/tenants', $token, ['name' => 'Acme'])->assertForbidden();
     api('GET', "/tenants/{$tenant->id}", $token)->assertForbidden();
 });
+
+it('deletes a tenant with everything in it, and disables its API clients', function () {
+    $owner = User::factory()->create();
+    $tenant = createTenant($owner);
+    $credentials = createMachineClient(['tenants:read']);
+    inTenant($tenant, fn () => ApiClient::factory()->create(['oauth_client_id' => $credentials->clientId]));
+    $machineToken = machineToken($credentials, ['tenants:read']);
+
+    api('DELETE', "/tenants/{$tenant->id}", userToken($owner, ['tenants:write']))->assertNoContent();
+
+    expect(inTenant($tenant, fn () => [Tenant::count(), Membership::count(), ApiClient::count()]))->toBe([0, 0, 0]);
+    api('GET', '/tenants', $machineToken)->assertUnauthorized();
+    requestMachineToken($credentials->clientId, $credentials->secret)->assertUnauthorized();
+});
+
+it('returns 403 when someone other than an owner deletes a tenant', function (TenantRole $role) {
+    $tenant = createTenant();
+    $user = User::factory()->create();
+    addMember($tenant, $user, $role);
+
+    api('DELETE', "/tenants/{$tenant->id}", userToken($user, ['tenants:write']))->assertForbidden();
+
+    expect(inTenant($tenant, fn () => Tenant::count()))->toBe(1);
+})->with([TenantRole::Admin, TenantRole::Member]);
+
+it('returns 400 for text the database cannot store', function (string $name) {
+    $token = userToken(User::factory()->create(), ['tenants:write']);
+
+    $this->withToken($token)
+        ->post('/api/v1/tenants', ['name' => $name], ['Accept' => 'application/json'])
+        ->assertBadRequest()
+        ->assertJsonPath('message', 'The request contains invalid UTF-8 or a null character.');
+})->with(['invalid UTF-8' => "a\xFFb", 'null character' => "a\0b"]);

@@ -2,6 +2,7 @@
 
 use App\Http\Middleware\HandleAppearance;
 use App\Http\Middleware\HandleInertiaRequests;
+use App\Http\Middleware\RejectUnstorableText;
 use App\Modules\Identity\Http\Middleware\AuthenticatePrincipal;
 use App\Modules\Tenancy\Http\Middleware\EstablishTenantContext;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -31,6 +32,10 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->prependToPriorityList(before: SubstituteBindings::class, prepend: EstablishTenantContext::class);
 
         $middleware->encryptCookies(except: ['appearance', 'sidebar_state']);
+
+        $middleware->api(prepend: [
+            RejectUnstorableText::class,
+        ]);
 
         $middleware->web(append: [
             HandleAppearance::class,

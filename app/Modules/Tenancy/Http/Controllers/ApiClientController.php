@@ -48,6 +48,7 @@ class ApiClientController extends Controller
     public function destroy(string $tenant, ApiClient $apiClient): Response
     {
         Gate::authorize('delete', $apiClient);
+        abort_if($apiClient->revoked_at !== null, 404);
 
         $apiClient->update(['revoked_at' => now()]);
         $this->machineClients->revoke($apiClient->oauth_client_id);

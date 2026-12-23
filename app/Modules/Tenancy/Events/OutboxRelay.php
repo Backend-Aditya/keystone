@@ -36,11 +36,19 @@ final class OutboxRelay
     }
 
     /**
-     * Delete events that were published before the given number of days.
+     * Delete events published more than the given number of days ago.
      */
     public function prune(int $days): int
     {
         return $this->database()->table('outbox')->where('published_at', '<', now()->subDays($days))->delete();
+    }
+
+    /**
+     * Forget which events consumers processed more than the given number of days ago.
+     */
+    public function pruneProcessed(int $days): int
+    {
+        return $this->database()->table('processed_events')->where('processed_at', '<', now()->subDays($days))->delete();
     }
 
     /**

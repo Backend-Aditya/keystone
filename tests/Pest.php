@@ -26,6 +26,9 @@ use Tests\OpenApiContract;
 use Tests\RefreshTenantDatabase;
 use Tests\TestCase;
 
+// Keeps the limits and counts of this run apart from other runs. Must be set before the application starts.
+$_SERVER['REDIS_PREFIX'] = 'tests:'.bin2hex(random_bytes(4)).':';
+
 pest()->extend(TestCase::class)
     ->use(RefreshTenantDatabase::class)
     ->in('Feature');

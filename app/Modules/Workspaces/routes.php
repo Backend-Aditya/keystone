@@ -4,7 +4,7 @@ use App\Modules\Workspaces\Http\Controllers\WorkspaceController;
 use Illuminate\Support\Facades\Route;
 use Laravel\Passport\Http\Middleware\CheckToken;
 
-Route::middleware(['principal', 'tenant'])->prefix('tenants/{tenant}')->whereUuid(['tenant', 'workspace'])->group(function () {
+Route::middleware(['principal', 'tenant', 'limit.tenant'])->prefix('tenants/{tenant}')->whereUuid(['tenant', 'workspace'])->group(function () {
     Route::apiResource('workspaces', WorkspaceController::class)
         ->only(['index', 'show'])
         ->middleware(CheckToken::using('workspaces:read'));

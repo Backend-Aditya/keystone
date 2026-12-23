@@ -3,9 +3,11 @@
 use App\Http\JsonApi\ErrorResponse;
 use App\Http\Middleware\HandleAppearance;
 use App\Http\Middleware\HandleInertiaRequests;
+use App\Http\Middleware\LimitPrincipal;
 use App\Http\Middleware\RejectUnstorableText;
 use App\Modules\Identity\Http\Middleware\AuthenticatePrincipal;
 use App\Modules\Tenancy\Http\Middleware\EstablishTenantContext;
+use App\Modules\Tenancy\Http\Middleware\LimitTenant;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -25,11 +27,14 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->alias([
             'principal' => AuthenticatePrincipal::class,
             'tenant' => EstablishTenantContext::class,
+            'limit.principal' => LimitPrincipal::class,
+            'limit.tenant' => LimitTenant::class,
         ]);
 
         // Route models can only be found once the tenant is known.
         $middleware->prependToPriorityList(before: SubstituteBindings::class, prepend: AuthenticatePrincipal::class);
         $middleware->prependToPriorityList(before: SubstituteBindings::class, prepend: EstablishTenantContext::class);
+        $middleware->prependToPriorityList(before: SubstituteBindings::class, prepend: LimitTenant::class);
 
         $middleware->encryptCookies(except: ['appearance', 'sidebar_state']);
 

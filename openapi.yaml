@@ -7,6 +7,10 @@ info:
 
         Responses follow JSON:API 1.1. Request bodies are plain JSON.
         A tenant you do not belong to gets the same 404 as one that does not exist.
+        Everyone in a tenant shares its plan's limit: free 60, pro 600 and enterprise 6,000 requests per minute.
+        Requests outside a tenant are limited to 60 per minute for each user or API client.
+        The RateLimit-Policy and RateLimit headers of each response state the limit and what is left of it.
+
         Any operation can fail with a 5xx, in the same error format as the other failures.
 servers:
     - url: /
@@ -51,6 +55,8 @@ paths:
                     $ref: '#/components/responses/BadRequest'
                 401:
                     $ref: '#/components/responses/Unauthorized'
+                429:
+                    $ref: '#/components/responses/TooManyRequests'
     /api/v1/tenants:
         get:
             operationId: listTenants
@@ -84,6 +90,8 @@ paths:
                     $ref: '#/components/responses/Unauthorized'
                 403:
                     $ref: '#/components/responses/Forbidden'
+                429:
+                    $ref: '#/components/responses/TooManyRequests'
         post:
             operationId: createTenant
             tags:
@@ -131,6 +139,8 @@ paths:
                     $ref: '#/components/responses/Forbidden'
                 422:
                     $ref: '#/components/responses/Unprocessable'
+                429:
+                    $ref: '#/components/responses/TooManyRequests'
     '/api/v1/tenants/{tenant}':
         parameters:
             - $ref: '#/components/parameters/Tenant'
@@ -166,6 +176,8 @@ paths:
                     $ref: '#/components/responses/Forbidden'
                 404:
                     $ref: '#/components/responses/NotFound'
+                429:
+                    $ref: '#/components/responses/TooManyRequests'
         delete:
             operationId: deleteTenant
             tags:
@@ -186,6 +198,8 @@ paths:
                     $ref: '#/components/responses/Forbidden'
                 404:
                     $ref: '#/components/responses/NotFound'
+                429:
+                    $ref: '#/components/responses/TooManyRequests'
     '/api/v1/tenants/{tenant}/members':
         parameters:
             - $ref: '#/components/parameters/Tenant'
@@ -231,6 +245,8 @@ paths:
                     $ref: '#/components/responses/Forbidden'
                 404:
                     $ref: '#/components/responses/NotFound'
+                429:
+                    $ref: '#/components/responses/TooManyRequests'
         post:
             operationId: addMember
             tags:
@@ -285,6 +301,8 @@ paths:
                     $ref: '#/components/responses/Conflict'
                 422:
                     $ref: '#/components/responses/Unprocessable'
+                429:
+                    $ref: '#/components/responses/TooManyRequests'
     '/api/v1/tenants/{tenant}/members/{member}':
         parameters:
             - $ref: '#/components/parameters/Tenant'
@@ -335,6 +353,8 @@ paths:
                     $ref: '#/components/responses/NotFound'
                 422:
                     $ref: '#/components/responses/Unprocessable'
+                429:
+                    $ref: '#/components/responses/TooManyRequests'
         delete:
             operationId: removeMember
             tags:
@@ -357,6 +377,8 @@ paths:
                     $ref: '#/components/responses/NotFound'
                 422:
                     $ref: '#/components/responses/Unprocessable'
+                429:
+                    $ref: '#/components/responses/TooManyRequests'
     '/api/v1/tenants/{tenant}/api-clients':
         parameters:
             - $ref: '#/components/parameters/Tenant'
@@ -402,6 +424,8 @@ paths:
                     $ref: '#/components/responses/Forbidden'
                 404:
                     $ref: '#/components/responses/NotFound'
+                429:
+                    $ref: '#/components/responses/TooManyRequests'
         post:
             operationId: createApiClient
             tags:
@@ -473,6 +497,8 @@ paths:
                     $ref: '#/components/responses/NotFound'
                 422:
                     $ref: '#/components/responses/Unprocessable'
+                429:
+                    $ref: '#/components/responses/TooManyRequests'
     '/api/v1/tenants/{tenant}/api-clients/{apiClient}':
         parameters:
             - $ref: '#/components/parameters/Tenant'
@@ -496,6 +522,8 @@ paths:
                     $ref: '#/components/responses/Forbidden'
                 404:
                     $ref: '#/components/responses/NotFound'
+                429:
+                    $ref: '#/components/responses/TooManyRequests'
     '/api/v1/tenants/{tenant}/workspaces':
         parameters:
             - $ref: '#/components/parameters/Tenant'
@@ -541,6 +569,8 @@ paths:
                     $ref: '#/components/responses/Forbidden'
                 404:
                     $ref: '#/components/responses/NotFound'
+                429:
+                    $ref: '#/components/responses/TooManyRequests'
         post:
             operationId: createWorkspace
             tags:
@@ -594,6 +624,8 @@ paths:
                     $ref: '#/components/responses/Conflict'
                 422:
                     $ref: '#/components/responses/Unprocessable'
+                429:
+                    $ref: '#/components/responses/TooManyRequests'
     '/api/v1/tenants/{tenant}/workspaces/{workspace}':
         parameters:
             - $ref: '#/components/parameters/Tenant'
@@ -630,6 +662,8 @@ paths:
                     $ref: '#/components/responses/Forbidden'
                 404:
                     $ref: '#/components/responses/NotFound'
+                429:
+                    $ref: '#/components/responses/TooManyRequests'
         patch:
             operationId: renameWorkspace
             tags:
@@ -679,6 +713,8 @@ paths:
                     $ref: '#/components/responses/NotFound'
                 422:
                     $ref: '#/components/responses/Unprocessable'
+                429:
+                    $ref: '#/components/responses/TooManyRequests'
         delete:
             operationId: deleteWorkspace
             tags:
@@ -698,6 +734,8 @@ paths:
                     $ref: '#/components/responses/Forbidden'
                 404:
                     $ref: '#/components/responses/NotFound'
+                429:
+                    $ref: '#/components/responses/TooManyRequests'
     '/api/v1/tenants/{tenant}/activity':
         parameters:
             - $ref: '#/components/parameters/Tenant'
@@ -744,6 +782,8 @@ paths:
                     $ref: '#/components/responses/Forbidden'
                 404:
                     $ref: '#/components/responses/NotFound'
+                429:
+                    $ref: '#/components/responses/TooManyRequests'
     '/api/v1/tenants/{tenant}/usage':
         parameters:
             - $ref: '#/components/parameters/Tenant'
@@ -780,6 +820,8 @@ paths:
                     $ref: '#/components/responses/Forbidden'
                 404:
                     $ref: '#/components/responses/NotFound'
+                429:
+                    $ref: '#/components/responses/TooManyRequests'
     '/api/v1/tenants/{tenant}/notifications':
         parameters:
             - $ref: '#/components/parameters/Tenant'
@@ -825,6 +867,8 @@ paths:
                     $ref: '#/components/responses/Forbidden'
                 404:
                     $ref: '#/components/responses/NotFound'
+                429:
+                    $ref: '#/components/responses/TooManyRequests'
     '/api/v1/tenants/{tenant}/notifications/{notification}':
         parameters:
             - $ref: '#/components/parameters/Tenant'
@@ -875,6 +919,8 @@ paths:
                     $ref: '#/components/responses/NotFound'
                 422:
                     $ref: '#/components/responses/Unprocessable'
+                429:
+                    $ref: '#/components/responses/TooManyRequests'
 components:
     securitySchemes:
         oauth2:
@@ -960,6 +1006,30 @@ components:
                     cursor:
                         type: string
     responses:
+        TooManyRequests:
+            description: 'The limit is used up. Wait for the number of seconds in Retry-After.'
+            headers:
+                Retry-After:
+                    required: true
+                    schema:
+                        type: integer
+                        minimum: 1
+                RateLimit-Policy:
+                    description: 'The limit (q) and its window in seconds (w).'
+                    required: true
+                    schema:
+                        type: string
+                        example: '"free";q=60;w=60'
+                RateLimit:
+                    description: 'What is left (a), and the seconds until the window ends (w).'
+                    required: true
+                    schema:
+                        type: string
+                        example: '"free";a=0;w=42'
+            content:
+                application/vnd.api+json:
+                    schema:
+                        $ref: '#/components/schemas/Errors'
         BadRequest:
             description: 'The query or the text encoding is invalid.'
             content:
@@ -1017,12 +1087,20 @@ components:
                     additionalProperties: false
                     required:
                         - name
+                        - plan
                         - created_at
                     properties:
                         name:
                             type: string
                             minLength: 1
                             maxLength: 255
+                        plan:
+                            type: string
+                            description: 'Sets the rate limit. Only an operator can change it.'
+                            enum:
+                                - free
+                                - pro
+                                - enterprise
                         created_at:
                             type: string
                             format: date-time
@@ -1252,6 +1330,7 @@ components:
             type: string
             enum:
                 - tenant.created
+                - tenant.plan_changed
                 - tenant.deleted
                 - member.added
                 - member.role_changed
@@ -1273,6 +1352,7 @@ components:
                     enum:
                         - user
                         - client
+                        - system
                 id:
                     type: string
         JsonApi:

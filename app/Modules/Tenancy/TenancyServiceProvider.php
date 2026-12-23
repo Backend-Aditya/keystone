@@ -2,6 +2,7 @@
 
 namespace App\Modules\Tenancy;
 
+use App\Modules\Tenancy\Console\ChangeTenantPlan;
 use App\Modules\Tenancy\Console\ConsumeEvents;
 use App\Modules\Tenancy\Console\PruneEvents;
 use App\Modules\Tenancy\Console\RelayEvents;
@@ -46,7 +47,7 @@ class TenancyServiceProvider extends ServiceProvider
     {
         $this->loadMigrationsFrom(__DIR__.'/Database/Migrations');
 
-        $this->commands([RelayEvents::class, ConsumeEvents::class, PruneEvents::class]);
+        $this->commands([RelayEvents::class, ConsumeEvents::class, PruneEvents::class, ChangeTenantPlan::class]);
 
         Gate::policy(ApiClient::class, ApiClientPolicy::class);
         Gate::policy(Membership::class, MembershipPolicy::class);

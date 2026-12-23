@@ -44,6 +44,7 @@ final class PostgresTenantContext implements TenantContext
         $setting = match ($principal->type) {
             PrincipalType::User => 'app.user_id',
             PrincipalType::Client => 'app.client_id',
+            PrincipalType::System => throw new LogicException('The system belongs to no tenant.'),
         };
 
         try {

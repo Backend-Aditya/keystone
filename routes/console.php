@@ -9,3 +9,4 @@ Artisan::command('inspire', function () {
 })->purpose('Display an inspiring quote');
 
 Schedule::command('events:prune')->daily();
+Schedule::command('usage:flush')->everyMinute();

@@ -45,14 +45,14 @@ it('counts members, workspaces and API clients, although events repeat', functio
     api('GET', $this->url, $this->token)
         ->assertOk()
         ->assertJsonPath('data.id', $this->tenant->id)
-        ->assertJsonPath('data.attributes', ['members' => 2, 'workspaces' => 1, 'api_clients' => 3]);
+        ->assertJsonPath('data.attributes', ['members' => 2, 'workspaces' => 1, 'api_clients' => 3, 'api_requests' => ['today' => 0, 'this_month' => 0]]);
 });
 
 it('shows zero for a tenant without events', function () {
     api('GET', $this->url, $this->token)
         ->assertOk()
         ->assertJsonPath('data.id', $this->tenant->id)
-        ->assertJsonPath('data.attributes', ['members' => 0, 'workspaces' => 0, 'api_clients' => 0]);
+        ->assertJsonPath('data.attributes', ['members' => 0, 'workspaces' => 0, 'api_clients' => 0, 'api_requests' => ['today' => 0, 'this_month' => 0]]);
 });
 
 it('never shows a negative count for records older than the event log', function () {

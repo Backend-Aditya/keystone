@@ -1269,6 +1269,7 @@ components:
                         - members
                         - workspaces
                         - api_clients
+                        - api_requests
                     properties:
                         members:
                             type: integer
@@ -1279,6 +1280,20 @@ components:
                         api_clients:
                             type: integer
                             minimum: 0
+                        api_requests:
+                            description: 'Accepted requests in the current UTC day and month, up to a minute old.'
+                            type: object
+                            additionalProperties: false
+                            required:
+                                - today
+                                - this_month
+                            properties:
+                                today:
+                                    type: integer
+                                    minimum: 0
+                                this_month:
+                                    type: integer
+                                    minimum: 0
         Notification:
             type: object
             additionalProperties: false

@@ -5,6 +5,8 @@ namespace App\Modules\Tenancy;
 use App\Modules\Tenancy\Contracts\OwnerSafeRemoval;
 use App\Modules\Tenancy\Contracts\TenantAccess;
 use App\Modules\Tenancy\Contracts\TenantContext;
+use App\Modules\Tenancy\Contracts\TenantEvents;
+use App\Modules\Tenancy\Events\OutboxTenantEvents;
 use App\Modules\Tenancy\Models\ApiClient;
 use App\Modules\Tenancy\Models\Membership;
 use App\Modules\Tenancy\Models\Tenant;
@@ -28,6 +30,7 @@ class TenancyServiceProvider extends ServiceProvider
         $this->app->scoped(CurrentTenantAccess::class);
         $this->app->bind(TenantAccess::class, CurrentTenantAccess::class);
         $this->app->bind(OwnerSafeRemoval::class, LockingOwnerSafeRemoval::class);
+        $this->app->bind(TenantEvents::class, OutboxTenantEvents::class);
     }
 
     /**

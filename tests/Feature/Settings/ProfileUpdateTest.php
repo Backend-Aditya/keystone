@@ -151,3 +151,35 @@ test('a co-owner can delete their account', function () {
 
     expect($user->fresh())->toBeNull();
 });
+
+test('deleting an account records the removal in each of its tenants', function () {
+    $user = User::factory()->create();
+    [$first, $second] = [createTenant(), createTenant()];
+    addMember($first, $user);
+    addMember($second, $user);
+
+    $this->actingAs($user)
+        ->delete(route('profile.destroy'), ['password' => 'password'])
+        ->assertRedirect(route('home'));
+
+    foreach ([$first, $second] as $tenant) {
+        $events = recordedEvents($tenant);
+
+        expect(array_column($events, 'type'))->toBe(['member.removed'])
+            ->and($events[0]['data'])->toBe(['user_id' => $user->id])
+            ->and($events[0]['actor'])->toEqual(['type' => 'user', 'id' => (string) $user->id]);
+    }
+});
+
+test('a refused account deletion records nothing', function () {
+    $user = User::factory()->create();
+    $joined = createTenant();
+    addMember($joined, $user);
+    createTenant($user);
+
+    $this->actingAs($user)
+        ->delete(route('profile.destroy'), ['password' => 'password'])
+        ->assertSessionHasErrors('password');
+
+    expect(recordedEvents($joined))->toBe([]);
+});

@@ -3,16 +3,22 @@
 namespace App\Modules\Workspaces\Http\Controllers;
 
 use App\Http\Controllers\Controller;
+use App\Modules\Identity\Contracts\Principal;
+use App\Modules\Tenancy\Contracts\TenantEvents;
+use App\Modules\Tenancy\Contracts\TenantEventType;
 use App\Modules\Workspaces\Http\Requests\StoreWorkspaceRequest;
 use App\Modules\Workspaces\Http\Requests\UpdateWorkspaceRequest;
 use App\Modules\Workspaces\Http\Resources\WorkspaceResource;
 use App\Modules\Workspaces\Models\Workspace;
+use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Gate;
 
 class WorkspaceController extends Controller
 {
+    public function __construct(private readonly TenantEvents $events) {}
+
     /**
      * List the tenant's workspaces.
      */
@@ -26,7 +32,14 @@ class WorkspaceController extends Controller
      */
     public function store(StoreWorkspaceRequest $request): WorkspaceResource
     {
-        return new WorkspaceResource(Workspace::query()->create($request->validated()));
+        $workspace = Workspace::query()->create($request->validated());
+
+        $this->events->record(TenantEventType::WorkspaceCreated, $workspace->id, [
+            'name' => $workspace->name,
+            'slug' => $workspace->slug,
+        ], Principal::fromRequest($request));
+
+        return new WorkspaceResource($workspace);
     }
 
     /**
@@ -42,7 +55,16 @@ class WorkspaceController extends Controller
      */
     public function update(UpdateWorkspaceRequest $request, string $tenant, Workspace $workspace): WorkspaceResource
     {
+        $workspace = Workspace::query()->lockForUpdate()->findOrFail($workspace->id);
+        $previousName = $workspace->name;
         $workspace->update($request->validated());
+
+        if ($workspace->wasChanged('name')) {
+            $this->events->record(TenantEventType::WorkspaceRenamed, $workspace->id, [
+                'name' => $workspace->name,
+                'previous_name' => $previousName,
+            ], Principal::fromRequest($request));
+        }
 
         return new WorkspaceResource($workspace);
     }
@@ -50,11 +72,17 @@ class WorkspaceController extends Controller
     /**
      * Delete a workspace.
      */
-    public function destroy(string $tenant, Workspace $workspace): Response
+    public function destroy(Request $request, string $tenant, Workspace $workspace): Response
     {
         Gate::authorize('delete', $workspace);
 
+        // A simultaneous request may have deleted the workspace already.
+        $workspace = Workspace::query()->lockForUpdate()->findOrFail($workspace->id);
         $workspace->delete();
+        $this->events->record(TenantEventType::WorkspaceDeleted, $workspace->id, [
+            'name' => $workspace->name,
+            'slug' => $workspace->slug,
+        ], Principal::fromRequest($request));
 
         return response()->noContent();
     }

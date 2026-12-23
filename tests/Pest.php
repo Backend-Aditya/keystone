@@ -3,11 +3,14 @@
 use App\Models\User;
 use App\Modules\Identity\Contracts\MachineClients;
 use App\Modules\Identity\Contracts\MachineCredentials;
+use App\Modules\Identity\Contracts\Principal;
+use App\Modules\Identity\Contracts\PrincipalType;
 use App\Modules\Tenancy\Contracts\TenantContext;
 use App\Modules\Tenancy\Contracts\TenantRole;
 use App\Modules\Tenancy\Models\Membership;
 use App\Modules\Tenancy\Models\Tenant;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Once;
 use Illuminate\Testing\TestResponse;
 use Laravel\Passport\ClientRepository;
@@ -50,6 +53,23 @@ function addMember(Tenant $tenant, User $user, TenantRole $role = TenantRole::Me
 function inTenant(Tenant $tenant, Closure $callback): mixed
 {
     return app(TenantContext::class)->run($tenant->id, $callback);
+}
+
+function userPrincipal(User $user): Principal
+{
+    return new Principal(PrincipalType::User, (string) $user->id);
+}
+
+/**
+ * Read the events in the tenant's outbox, oldest first.
+ *
+ * @return list<array<string, mixed>>
+ */
+function recordedEvents(Tenant $tenant): array
+{
+    return inTenant($tenant, fn () => DB::table('outbox')->orderBy('id')->pluck('payload'))
+        ->map(fn (string $payload) => json_decode($payload, true, flags: JSON_THROW_ON_ERROR))
+        ->all();
 }
 
 /**

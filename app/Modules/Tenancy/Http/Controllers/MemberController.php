@@ -3,11 +3,15 @@
 namespace App\Modules\Tenancy\Http\Controllers;
 
 use App\Http\Controllers\Controller;
+use App\Modules\Identity\Contracts\Principal;
+use App\Modules\Tenancy\Contracts\TenantEvents;
+use App\Modules\Tenancy\Contracts\TenantEventType;
 use App\Modules\Tenancy\Contracts\TenantRole;
 use App\Modules\Tenancy\Http\Requests\StoreMemberRequest;
 use App\Modules\Tenancy\Http\Requests\UpdateMemberRequest;
 use App\Modules\Tenancy\Http\Resources\MemberResource;
 use App\Modules\Tenancy\Models\Membership;
+use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Gate;
@@ -15,6 +19,8 @@ use Illuminate\Validation\ValidationException;
 
 class MemberController extends Controller
 {
+    public function __construct(private readonly TenantEvents $events) {}
+
     /**
      * List the tenant's members.
      */
@@ -33,6 +39,11 @@ class MemberController extends Controller
             'role' => $request->validated('role'),
         ]);
 
+        $this->events->record(TenantEventType::MemberAdded, $membership->id, [
+            'user_id' => $membership->user_id,
+            'role' => $membership->role,
+        ], Principal::fromRequest($request));
+
         return new MemberResource($membership);
     }
 
@@ -45,7 +56,17 @@ class MemberController extends Controller
             $this->ensureAnotherOwnerRemains($member, 'role');
         }
 
+        $member = Membership::query()->lockForUpdate()->findOrFail($member->id);
+        $previousRole = $member->role;
         $member->update($request->validated());
+
+        if ($member->wasChanged('role')) {
+            $this->events->record(TenantEventType::MemberRoleChanged, $member->id, [
+                'user_id' => $member->user_id,
+                'role' => $member->role,
+                'previous_role' => $previousRole,
+            ], Principal::fromRequest($request));
+        }
 
         return new MemberResource($member);
     }
@@ -53,12 +74,21 @@ class MemberController extends Controller
     /**
      * Remove a member from the tenant.
      */
-    public function destroy(string $tenant, Membership $member): Response
+    public function destroy(Request $request, string $tenant, Membership $member): Response
     {
         Gate::authorize('delete', $member);
 
         $this->ensureAnotherOwnerRemains($member, 'member');
+
+        // A simultaneous request may have removed the member already.
+        $member = Membership::query()->lockForUpdate()->findOrFail($member->id);
         $member->delete();
+        $this->events->record(
+            TenantEventType::MemberRemoved,
+            $member->id,
+            ['user_id' => $member->user_id],
+            Principal::fromRequest($request),
+        );
 
         return response()->noContent();
     }

@@ -64,7 +64,7 @@ function rowsOf(Tenant $tenant): array
         ->push('tenants');
 
     return inTenant($tenant, fn () => $tables
-        ->mapWithKeys(fn (string $table) => [$table => DB::table($table)->orderBy('id')->get()->all()])
+        ->mapWithKeys(fn (string $table) => [$table => DB::table($table)->orderByRaw("{$table}::text")->get()->all()])
         ->all());
 }
 

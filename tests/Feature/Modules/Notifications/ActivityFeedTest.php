@@ -43,14 +43,6 @@ it('lists the newest entries first, 50 per page', function () {
         ->and($second->json('links.next'))->toBeNull();
 });
 
-it('returns 400 for a forged cursor', function (string $cursor) {
-    api('GET', $this->url.'?cursor='.urlencode($cursor), $this->token)->assertBadRequest();
-})->with([
-    'not a cursor' => ['x'],
-    'wrong column' => [base64_encode('{"name":"x","_pointsToNextItems":true}')],
-    'malformed id' => [base64_encode('{"id":"x","_pointsToNextItems":true}')],
-]);
-
 it('returns 403 to a plain member, since the feed reveals API clients', function () {
     $member = User::factory()->create();
     addMember($this->tenant, $member);

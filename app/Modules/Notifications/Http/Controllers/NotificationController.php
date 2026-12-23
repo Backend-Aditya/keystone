@@ -4,10 +4,10 @@ namespace App\Modules\Notifications\Http\Controllers;
 
 use App\Http\Controllers\Controller;
 use App\Modules\Identity\Contracts\Principal;
-use App\Modules\Notifications\Http\CursorFromRequest;
 use App\Modules\Notifications\Http\Requests\UpdateNotificationRequest;
 use App\Modules\Notifications\Http\Resources\MemberNotificationResource;
 use App\Modules\Notifications\Models\MemberNotification;
+use App\Modules\Tenancy\Contracts\PageFromRequest;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Support\Facades\Gate;
@@ -22,10 +22,7 @@ class NotificationController extends Controller
         Gate::authorize('viewAny', MemberNotification::class);
 
         return MemberNotificationResource::collection(
-            MemberNotification::query()
-                ->where('user_id', Principal::fromRequest($request)->id)
-                ->latest('id')
-                ->cursorPaginate(50, cursor: CursorFromRequest::read($request)),
+            PageFromRequest::paginate($request, MemberNotification::query()->where('user_id', Principal::fromRequest($request)->id), 'desc'),
         );
     }
 

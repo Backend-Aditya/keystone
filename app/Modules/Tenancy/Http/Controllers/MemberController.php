@@ -4,6 +4,7 @@ namespace App\Modules\Tenancy\Http\Controllers;
 
 use App\Http\Controllers\Controller;
 use App\Modules\Identity\Contracts\Principal;
+use App\Modules\Tenancy\Contracts\PageFromRequest;
 use App\Modules\Tenancy\Contracts\TenantEvents;
 use App\Modules\Tenancy\Contracts\TenantEventType;
 use App\Modules\Tenancy\Contracts\TenantRole;
@@ -24,9 +25,9 @@ class MemberController extends Controller
     /**
      * List the tenant's members.
      */
-    public function index(): AnonymousResourceCollection
+    public function index(Request $request): AnonymousResourceCollection
     {
-        return MemberResource::collection(Membership::query()->with('user')->oldest()->orderBy('id')->get());
+        return MemberResource::collection(PageFromRequest::paginate($request, Membership::query()->with('user')));
     }
 
     /**

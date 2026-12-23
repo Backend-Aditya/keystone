@@ -52,10 +52,14 @@ final class ErrorResponse
     /**
      * Only messages written for clients are shown. One that wraps another exception can name classes and tables.
      *
-     * @return array{detail?: string}
+     * @return array{detail?: string, source?: array{parameter: string}}
      */
     private static function describe(HttpExceptionInterface $e): array
     {
+        if ($e instanceof InvalidQueryParameter) {
+            return ['detail' => $e->getMessage(), 'source' => ['parameter' => $e->parameter]];
+        }
+
         return $e->getStatusCode() < 500 && $e->getPrevious() === null && $e->getMessage() !== ''
             ? ['detail' => $e->getMessage()]
             : [];

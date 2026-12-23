@@ -5,6 +5,7 @@ namespace App\Modules\Tenancy\Http\Controllers;
 use App\Http\Controllers\Controller;
 use App\Modules\Identity\Contracts\MachineClients;
 use App\Modules\Identity\Contracts\Principal;
+use App\Modules\Tenancy\Contracts\PageFromRequest;
 use App\Modules\Tenancy\Contracts\TenantEvents;
 use App\Modules\Tenancy\Contracts\TenantEventType;
 use App\Modules\Tenancy\Http\Requests\StoreApiClientRequest;
@@ -25,12 +26,12 @@ class ApiClientController extends Controller
     /**
      * List the tenant's active API clients.
      */
-    public function index(): AnonymousResourceCollection
+    public function index(Request $request): AnonymousResourceCollection
     {
         Gate::authorize('viewAny', ApiClient::class);
 
         return ApiClientResource::collection(
-            ApiClient::query()->whereNull('revoked_at')->oldest()->orderBy('id')->get(),
+            PageFromRequest::paginate($request, ApiClient::query()->whereNull('revoked_at')),
         );
     }
 

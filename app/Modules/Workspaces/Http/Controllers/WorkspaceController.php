@@ -4,6 +4,7 @@ namespace App\Modules\Workspaces\Http\Controllers;
 
 use App\Http\Controllers\Controller;
 use App\Modules\Identity\Contracts\Principal;
+use App\Modules\Tenancy\Contracts\PageFromRequest;
 use App\Modules\Tenancy\Contracts\TenantEvents;
 use App\Modules\Tenancy\Contracts\TenantEventType;
 use App\Modules\Workspaces\Http\Requests\StoreWorkspaceRequest;
@@ -22,9 +23,9 @@ class WorkspaceController extends Controller
     /**
      * List the tenant's workspaces.
      */
-    public function index(): AnonymousResourceCollection
+    public function index(Request $request): AnonymousResourceCollection
     {
-        return WorkspaceResource::collection(Workspace::query()->orderBy('name')->orderBy('id')->get());
+        return WorkspaceResource::collection(PageFromRequest::paginate($request, Workspace::query()));
     }
 
     /**

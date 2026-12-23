@@ -197,6 +197,29 @@ function createMachineClient(array $scopes = []): MachineCredentials
 }
 
 /**
+ * Expect a validation error for each field. Pass field => message to check the message too.
+ *
+ * @param  string|array<array-key, string>  $fields
+ */
+TestResponse::macro('assertInvalidFields', function (string|array $fields): TestResponse {
+    /** @var TestResponse $this */
+    $this->assertUnprocessable();
+    $details = collect($this->json('errors'))->pluck('detail', 'source.pointer');
+
+    foreach ((array) $fields as $field => $message) {
+        $pointer = '/'.str_replace('.', '/', is_int($field) ? $message : $field);
+
+        expect($details)->toHaveKey($pointer);
+
+        if (! is_int($field)) {
+            expect($details[$pointer])->toBe($message);
+        }
+    }
+
+    return $this;
+});
+
+/**
  * Drop state that lives for one request in production but would survive between requests in a test.
  */
 function startNewRequest(): void

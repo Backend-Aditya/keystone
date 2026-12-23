@@ -29,7 +29,7 @@ it('creates a tenant owned by the caller', function () {
 it('requires a name', function () {
     api('POST', '/tenants', userToken(User::factory()->create(), ['tenants:write']))
         ->assertUnprocessable()
-        ->assertJsonValidationErrors('name');
+        ->assertInvalidFields('name');
 });
 
 it('returns 403 when a machine client creates a tenant', function () {
@@ -114,5 +114,5 @@ it('returns 400 for text the database cannot store', function (string $name) {
     $this->withToken($token)
         ->post('/api/v1/tenants', ['name' => $name], ['Accept' => 'application/json'])
         ->assertBadRequest()
-        ->assertJsonPath('message', 'The request contains invalid UTF-8 or a null character.');
+        ->assertJsonPath('errors.0.detail', 'The request contains invalid UTF-8 or a null character.');
 })->with(['invalid UTF-8' => "a\xFFb", 'null character' => "a\0b"]);

@@ -47,13 +47,13 @@ it('creates credentials that work for this tenant only', function () {
 it('rejects scopes a machine may not hold', function () {
     api('POST', $this->url, userToken($this->owner, CLIENT_SCOPES), ['name' => 'Billing', 'scopes' => ['clients:write']])
         ->assertUnprocessable()
-        ->assertJsonValidationErrors('scopes.0');
+        ->assertInvalidFields('scopes.0');
 
     expect(inTenant($this->tenant, fn () => ApiClient::count()))->toBe(0);
 });
 
 it('requires a name and at least one scope', function () {
-    api('POST', $this->url, userToken($this->owner, CLIENT_SCOPES))->assertJsonValidationErrors(['name', 'scopes']);
+    api('POST', $this->url, userToken($this->owner, CLIENT_SCOPES))->assertInvalidFields(['name', 'scopes']);
 });
 
 it('stops working when revoked', function () {

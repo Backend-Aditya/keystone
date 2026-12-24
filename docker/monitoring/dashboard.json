@@ -47,6 +47,18 @@
                     "unit": "percentunit",
                     "decimals": 0,
                     "noValue": "No traffic",
+                    "mappings": [
+                        {
+                            "type": "special",
+                            "options": {
+                                "match": "null+nan",
+                                "result": {
+                                    "text": "No traffic",
+                                    "color": "text"
+                                }
+                            }
+                        }
+                    ],
                     "thresholds": {
                         "mode": "absolute",
                         "steps": [
@@ -107,6 +119,18 @@
                     "unit": "percentunit",
                     "decimals": 0,
                     "noValue": "No traffic",
+                    "mappings": [
+                        {
+                            "type": "special",
+                            "options": {
+                                "match": "null+nan",
+                                "result": {
+                                    "text": "No traffic",
+                                    "color": "text"
+                                }
+                            }
+                        }
+                    ],
                     "thresholds": {
                         "mode": "absolute",
                         "steps": [
@@ -166,7 +190,18 @@
                 "defaults": {
                     "unit": "s",
                     "decimals": 0,
-                    "noValue": "Relay does not report",
+                    "mappings": [
+                        {
+                            "type": "special",
+                            "options": {
+                                "match": "null+nan",
+                                "result": {
+                                    "text": "No report",
+                                    "color": "red"
+                                }
+                            }
+                        }
+                    ],
                     "thresholds": {
                         "mode": "absolute",
                         "steps": [
@@ -302,7 +337,8 @@
                 "tooltip": {
                     "mode": "multi"
                 }
-            }
+            },
+            "interval": "15s"
         },
         {
             "id": 6,
@@ -420,7 +456,8 @@
                 "tooltip": {
                     "mode": "multi"
                 }
-            }
+            },
+            "interval": "15s"
         },
         {
             "id": 7,
@@ -459,7 +496,8 @@
                     "custom": {
                         "lineWidth": 2,
                         "fillOpacity": 0,
-                        "showPoints": "never"
+                        "showPoints": "never",
+                        "axisSoftMax": 0.01
                     }
                 },
                 "overrides": []
@@ -474,7 +512,8 @@
                 "tooltip": {
                     "mode": "multi"
                 }
-            }
+            },
+            "interval": "15s"
         },
         {
             "id": 8,
@@ -589,7 +628,8 @@
                 "tooltip": {
                     "mode": "multi"
                 }
-            }
+            },
+            "interval": "15s"
         },
         {
             "id": 9,
@@ -612,7 +652,7 @@
                         "type": "prometheus",
                         "uid": "prometheus"
                     },
-                    "expr": "sum(increase(redpanda_kafka_max_offset{redpanda_topic=\"keystone.tenant-events.dlq\"}[$__rate_interval]))",
+                    "expr": "sum(increase(redpanda_kafka_max_offset{redpanda_topic=\"keystone.tenant-events.dlq\"}[$__rate_interval])) or vector(0)",
                     "legendFormat": "Rejected",
                     "refId": "A"
                 }
@@ -628,7 +668,8 @@
                     "custom": {
                         "lineWidth": 2,
                         "fillOpacity": 0,
-                        "showPoints": "never"
+                        "showPoints": "never",
+                        "axisSoftMax": 5
                     }
                 },
                 "overrides": []
@@ -643,7 +684,8 @@
                 "tooltip": {
                     "mode": "multi"
                 }
-            }
+            },
+            "interval": "15s"
         },
         {
             "id": 10,
@@ -682,7 +724,8 @@
                     "custom": {
                         "lineWidth": 2,
                         "fillOpacity": 0,
-                        "showPoints": "never"
+                        "showPoints": "never",
+                        "axisSoftMax": 5
                     }
                 },
                 "overrides": []
@@ -697,7 +740,8 @@
                 "tooltip": {
                     "mode": "multi"
                 }
-            }
+            },
+            "interval": "15s"
         }
     ]
 }

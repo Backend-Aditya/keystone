@@ -95,10 +95,12 @@ tests:
 
     - name: the relay is gone
       interval: 1m
-      input_series: []
+      input_series:
+          - series: keystone_outbox_oldest_seconds
+            values: '0x10 _x20'
       promql_expr_test:
           - expr: ALERTS{alertname="RelayMissing", alertstate="firing"}
-            eval_time: 10m
+            eval_time: 16m
             exp_samples:
                 - labels: 'ALERTS{alertname="RelayMissing", alertstate="firing", severity="critical"}'
                   value: 1
@@ -139,4 +141,19 @@ tests:
                   value: 1
           - expr: ALERTS{alertname="EventRejected"}
             eval_time: 40m
+            exp_samples: []
+
+    - name: the first event ever is rejected, which creates the topic
+      interval: 1m
+      input_series:
+          - series: 'redpanda_kafka_max_offset{redpanda_topic="keystone.tenant-events.dlq", redpanda_partition="0"}'
+            values: '_x20 1x40'
+      promql_expr_test:
+          - expr: ALERTS{alertname="EventRejected", alertstate="firing"}
+            eval_time: 25m
+            exp_samples:
+                - labels: 'ALERTS{alertname="EventRejected", alertstate="firing", severity="warning"}'
+                  value: 1
+          - expr: ALERTS{alertname="EventRejected"}
+            eval_time: 45m
             exp_samples: []

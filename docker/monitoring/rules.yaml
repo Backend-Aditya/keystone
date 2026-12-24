@@ -82,8 +82,9 @@ groups:
                 summary: Events wait to be published
                 description: 'The oldest event has waited {{ $value | humanizeDuration }}. Check the relay and Kafka.'
           - alert: RelayMissing
-            expr: absent(keystone_outbox_oldest_seconds)
-            for: 5m
+            # Plain absent() would still see the last value for five minutes.
+            expr: absent_over_time(keystone_outbox_oldest_seconds[2m])
+            for: 3m
             labels: { severity: critical }
             annotations:
                 summary: The relay does not report
@@ -104,7 +105,10 @@ groups:
                 summary: 'A consumer is behind: {{ $labels.redpanda_group }}'
                 description: '{{ $value }} events wait for it.'
           - alert: EventRejected
-            expr: sum(increase(redpanda_kafka_max_offset{redpanda_topic="keystone.tenant-events.dlq"}[15m])) > 0
+            # The first one creates the topic, and increase() would not see that.
+            expr: |-
+                sum(redpanda_kafka_max_offset{redpanda_topic="keystone.tenant-events.dlq"})
+                - (sum(redpanda_kafka_max_offset{redpanda_topic="keystone.tenant-events.dlq"} offset 15m) or vector(0)) > 0
             labels: { severity: warning }
             annotations:
                 summary: A consumer rejected an event

@@ -1,0 +1,111 @@
+# Two objectives over 30 days, and what would stop events without anyone noticing.
+# Test with: docker/monitoring/test.sh
+groups:
+    - name: objectives
+      rules:
+          # The share of requests that missed an objective, per window. Without traffic there is no value, and no alert.
+          - record: api:errors:ratio_5m
+            expr: |-
+                (sum(rate(caddy_http_request_duration_seconds_count{server="api", code=~"5.."}[5m])) or vector(0))
+                / (sum(rate(caddy_http_request_duration_seconds_count{server="api"}[5m])) > 0)
+          - record: api:errors:ratio_30m
+            expr: |-
+                (sum(rate(caddy_http_request_duration_seconds_count{server="api", code=~"5.."}[30m])) or vector(0))
+                / (sum(rate(caddy_http_request_duration_seconds_count{server="api"}[30m])) > 0)
+          - record: api:errors:ratio_1h
+            expr: |-
+                (sum(rate(caddy_http_request_duration_seconds_count{server="api", code=~"5.."}[1h])) or vector(0))
+                / (sum(rate(caddy_http_request_duration_seconds_count{server="api"}[1h])) > 0)
+          - record: api:errors:ratio_6h
+            expr: |-
+                (sum(rate(caddy_http_request_duration_seconds_count{server="api", code=~"5.."}[6h])) or vector(0))
+                / (sum(rate(caddy_http_request_duration_seconds_count{server="api"}[6h])) > 0)
+          - record: api:errors:ratio_30d
+            expr: |-
+                (sum(rate(caddy_http_request_duration_seconds_count{server="api", code=~"5.."}[30d])) or vector(0))
+                / (sum(rate(caddy_http_request_duration_seconds_count{server="api"}[30d])) > 0)
+          - record: api:slow:ratio_5m
+            expr: |-
+                1 - sum(rate(caddy_http_request_duration_seconds_bucket{server="api", le="0.25"}[5m]))
+                / (sum(rate(caddy_http_request_duration_seconds_count{server="api"}[5m])) > 0)
+          - record: api:slow:ratio_30m
+            expr: |-
+                1 - sum(rate(caddy_http_request_duration_seconds_bucket{server="api", le="0.25"}[30m]))
+                / (sum(rate(caddy_http_request_duration_seconds_count{server="api"}[30m])) > 0)
+          - record: api:slow:ratio_1h
+            expr: |-
+                1 - sum(rate(caddy_http_request_duration_seconds_bucket{server="api", le="0.25"}[1h]))
+                / (sum(rate(caddy_http_request_duration_seconds_count{server="api"}[1h])) > 0)
+          - record: api:slow:ratio_6h
+            expr: |-
+                1 - sum(rate(caddy_http_request_duration_seconds_bucket{server="api", le="0.25"}[6h]))
+                / (sum(rate(caddy_http_request_duration_seconds_count{server="api"}[6h])) > 0)
+          - record: api:slow:ratio_30d
+            expr: |-
+                1 - sum(rate(caddy_http_request_duration_seconds_bucket{server="api", le="0.25"}[30d]))
+                / (sum(rate(caddy_http_request_duration_seconds_count{server="api"}[30d])) > 0)
+
+          # A burn rate of 1 uses the 30 day budget in exactly 30 days. 14.4 uses 2% of it in an hour, and 6 uses 5% in 6 hours.
+          # The short window ends the alert soon after the problem.
+          - alert: ApiErrorsBurnFast
+            expr: api:errors:ratio_1h > 14.4 * 0.001 and api:errors:ratio_5m > 14.4 * 0.001
+            labels: { severity: critical }
+            annotations:
+                summary: API requests fail
+                description: 'Over 1h, {{ $value | humanizePercentage }} of requests end in a server error. The objective allows 0.1%.'
+          - alert: ApiErrorsBurnSlow
+            expr: api:errors:ratio_6h > 6 * 0.001 and api:errors:ratio_30m > 6 * 0.001
+            labels: { severity: warning }
+            annotations:
+                summary: API requests fail
+                description: 'Over 6h, {{ $value | humanizePercentage }} of requests end in a server error. The objective allows 0.1%.'
+          - alert: ApiSlownessBurnFast
+            expr: api:slow:ratio_1h > 14.4 * 0.05 and api:slow:ratio_5m > 14.4 * 0.05
+            labels: { severity: critical }
+            annotations:
+                summary: API requests are slow
+                description: 'Over 1h, {{ $value | humanizePercentage }} of requests take longer than 250 ms. The objective allows 5%.'
+          - alert: ApiSlownessBurnSlow
+            expr: api:slow:ratio_6h > 6 * 0.05 and api:slow:ratio_30m > 6 * 0.05
+            labels: { severity: warning }
+            annotations:
+                summary: API requests are slow
+                description: 'Over 6h, {{ $value | humanizePercentage }} of requests take longer than 250 ms. The objective allows 5%.'
+
+    - name: events
+      rules:
+          - alert: EventsNotPublished
+            expr: max(keystone_outbox_oldest_seconds) > 120
+            for: 1m
+            labels: { severity: critical }
+            annotations:
+                summary: Events wait to be published
+                description: 'The oldest event has waited {{ $value | humanizeDuration }}. Check the relay and Kafka.'
+          - alert: RelayMissing
+            expr: absent(keystone_outbox_oldest_seconds)
+            for: 5m
+            labels: { severity: critical }
+            annotations:
+                summary: The relay does not report
+                description: It is stopped, or cannot reach the collector.
+          # A consumer that has never committed has no offset, and is not seen here.
+          - record: consumer:lag:events
+            expr: |-
+                sum by (redpanda_group) (
+                  max by (redpanda_topic, redpanda_partition) (redpanda_kafka_max_offset{redpanda_topic="keystone.tenant-events"})
+                  - on (redpanda_topic, redpanda_partition) group_right
+                  max by (redpanda_group, redpanda_topic, redpanda_partition) (redpanda_kafka_consumer_group_committed_offset{redpanda_group=~"keystone\\..+"})
+                )
+          - alert: ConsumerBehind
+            expr: consumer:lag:events > 1000
+            for: 5m
+            labels: { severity: warning }
+            annotations:
+                summary: 'A consumer is behind: {{ $labels.redpanda_group }}'
+                description: '{{ $value }} events wait for it.'
+          - alert: EventRejected
+            expr: sum(increase(redpanda_kafka_max_offset{redpanda_topic="keystone.tenant-events.dlq"}[15m])) > 0
+            labels: { severity: warning }
+            annotations:
+                summary: A consumer rejected an event
+                description: Fix the cause, then run events:replay-dead-letters.

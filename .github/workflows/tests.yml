@@ -41,6 +41,9 @@ jobs:
       - name: Run CI Checks
         run: composer ci:check
 
+      - name: Test the Alert Rules
+        run: bash docker/monitoring/test.sh
+
       # One worker that is replaced often, and a short time limit, make leaks and failed recovery likely.
       - name: Start the Image
         run: |
@@ -54,6 +57,9 @@ jobs:
           OCTANE_WORKERS: 1
           OCTANE_MAX_REQUESTS: 20
           OCTANE_MAX_EXECUTION_TIME: 3
+          TELEMETRY_ENABLED: 'true'
+          # The tests receive the telemetry inside the app's container.
+          OTEL_EXPORTER_OTLP_ENDPOINT: http://127.0.0.1:4318
 
       - name: Test the Image
         run: vendor/bin/pest tests/Octane

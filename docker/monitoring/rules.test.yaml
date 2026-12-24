@@ -1,0 +1,142 @@
+rule_files: [rules.yaml]
+evaluation_interval: 1m
+
+tests:
+    - name: 2% server errors for an hour burn the budget too fast
+      interval: 1m
+      input_series:
+          - series: 'caddy_http_request_duration_seconds_count{server="api", code="200"}'
+            values: '0+98x120'
+          - series: 'caddy_http_request_duration_seconds_count{server="api", code="500"}'
+            values: '0+2x120'
+          - series: 'caddy_http_request_duration_seconds_bucket{server="api", code="200", le="0.25"}'
+            values: '0+100x120'
+      promql_expr_test:
+          - expr: ALERTS{alertname=~"Api.*", alertstate="firing", severity="critical"}
+            eval_time: 5m
+            exp_samples:
+                - labels: 'ALERTS{alertname="ApiErrorsBurnFast", alertstate="firing", severity="critical"}'
+                  value: 1
+
+    - name: 0.7% server errors only raise the slow alert
+      interval: 1m
+      input_series:
+          - series: 'caddy_http_request_duration_seconds_count{server="api", code="200"}'
+            values: '0+993x480'
+          - series: 'caddy_http_request_duration_seconds_count{server="api", code="500"}'
+            values: '0+7x480'
+          - series: 'caddy_http_request_duration_seconds_bucket{server="api", code="200", le="0.25"}'
+            values: '0+1000x480'
+      promql_expr_test:
+          - expr: ALERTS{alertname=~"Api.*"}
+            eval_time: 7h
+            exp_samples:
+                - labels: 'ALERTS{alertname="ApiErrorsBurnSlow", alertstate="firing", severity="warning"}'
+                  value: 1
+
+    - name: errors within the objective, refusals and health checks raise nothing
+      interval: 1m
+      input_series:
+          - series: 'caddy_http_request_duration_seconds_count{server="api", code="200"}'
+            values: '0+10000x480'
+          - series: 'caddy_http_request_duration_seconds_count{server="api", code="500"}'
+            values: '0+5x480'
+          - series: 'caddy_http_request_duration_seconds_count{server="api", code="429"}'
+            values: '0+5000x480'
+          - series: 'caddy_http_request_duration_seconds_count{server="srv1", code="500"}'
+            values: '0+5000x480'
+          - series: 'caddy_http_request_duration_seconds_bucket{server="api", code="200", le="0.25"}'
+            values: '0+15005x480'
+      promql_expr_test:
+          - expr: ALERTS{alertname=~"Api.*"}
+            eval_time: 7h
+            exp_samples: []
+
+    - name: slow requests
+      interval: 1m
+      input_series:
+          - series: 'caddy_http_request_duration_seconds_count{server="api", code="200"}'
+            values: '0+100x120'
+          - series: 'caddy_http_request_duration_seconds_bucket{server="api", code="200", le="0.25"}'
+            values: '0+20x120'
+      promql_expr_test:
+          - expr: ALERTS{alertname=~"Api.*", alertstate="firing", severity="critical"}
+            eval_time: 90m
+            exp_samples:
+                - labels: 'ALERTS{alertname="ApiSlownessBurnFast", alertstate="firing", severity="critical"}'
+                  value: 1
+
+    - name: no traffic is no outage
+      interval: 1m
+      input_series:
+          - series: 'caddy_http_request_duration_seconds_count{server="api", code="200"}'
+            values: '5+0x120'
+          - series: 'caddy_http_request_duration_seconds_bucket{server="api", code="200", le="0.25"}'
+            values: '5+0x120'
+      promql_expr_test:
+          - expr: ALERTS{alertname=~"Api.*"}
+            eval_time: 90m
+            exp_samples: []
+
+    - name: events wait
+      interval: 1m
+      input_series:
+          - series: keystone_outbox_oldest_seconds
+            values: '0 0 60 130 190 250 0 0'
+      promql_expr_test:
+          - expr: ALERTS{alertname="EventsNotPublished", alertstate="firing"}
+            eval_time: 5m
+            exp_samples:
+                - labels: 'ALERTS{alertname="EventsNotPublished", alertstate="firing", severity="critical"}'
+                  value: 1
+          - expr: ALERTS{alertname=~"EventsNotPublished|RelayMissing"}
+            eval_time: 7m
+            exp_samples: []
+
+    - name: the relay is gone
+      interval: 1m
+      input_series: []
+      promql_expr_test:
+          - expr: ALERTS{alertname="RelayMissing", alertstate="firing"}
+            eval_time: 10m
+            exp_samples:
+                - labels: 'ALERTS{alertname="RelayMissing", alertstate="firing", severity="critical"}'
+                  value: 1
+
+    - name: one consumer is behind
+      interval: 1m
+      input_series:
+          - series: 'redpanda_kafka_max_offset{redpanda_topic="keystone.tenant-events", redpanda_partition="0"}'
+            values: '1101x20'
+          - series: 'redpanda_kafka_consumer_group_committed_offset{redpanda_group="keystone.activity", redpanda_topic="keystone.tenant-events", redpanda_partition="0"}'
+            values: '102x20'
+          - series: 'redpanda_kafka_consumer_group_committed_offset{redpanda_group="keystone.audit", redpanda_topic="keystone.tenant-events", redpanda_partition="0"}'
+            values: '100x20'
+      promql_expr_test:
+          - expr: consumer:lag:events
+            eval_time: 10m
+            exp_samples:
+                - labels: 'consumer:lag:events{redpanda_group="keystone.activity"}'
+                  value: 999
+                - labels: 'consumer:lag:events{redpanda_group="keystone.audit"}'
+                  value: 1001
+          - expr: ALERTS{alertname="ConsumerBehind", alertstate="firing"}
+            eval_time: 10m
+            exp_samples:
+                - labels: 'ALERTS{alertname="ConsumerBehind", alertstate="firing", severity="warning", redpanda_group="keystone.audit"}'
+                  value: 1
+
+    - name: an event is rejected
+      interval: 1m
+      input_series:
+          - series: 'redpanda_kafka_max_offset{redpanda_topic="keystone.tenant-events.dlq", redpanda_partition="0"}'
+            values: '3x10 4x40'
+      promql_expr_test:
+          - expr: ALERTS{alertname="EventRejected", alertstate="firing"}
+            eval_time: 15m
+            exp_samples:
+                - labels: 'ALERTS{alertname="EventRejected", alertstate="firing", severity="warning"}'
+                  value: 1
+          - expr: ALERTS{alertname="EventRejected"}
+            eval_time: 40m
+            exp_samples: []

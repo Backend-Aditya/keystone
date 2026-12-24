@@ -11,6 +11,7 @@ use App\Modules\Tenancy\Console\ReplayDeadLetters;
 use App\Modules\Tenancy\Contracts\ApiUsage;
 use App\Modules\Tenancy\Contracts\OwnerSafeRemoval;
 use App\Modules\Tenancy\Contracts\TenantAccess;
+use App\Modules\Tenancy\Contracts\TenantCache;
 use App\Modules\Tenancy\Contracts\TenantContext;
 use App\Modules\Tenancy\Contracts\TenantEventHandlers;
 use App\Modules\Tenancy\Contracts\TenantEvents;
@@ -25,6 +26,7 @@ use App\Modules\Tenancy\Policies\TenantPolicy;
 use App\Modules\Tenancy\Services\CurrentTenantAccess;
 use App\Modules\Tenancy\Services\LockingOwnerSafeRemoval;
 use App\Modules\Tenancy\Services\PostgresTenantContext;
+use App\Modules\Tenancy\Services\RedisTenantCache;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\ServiceProvider;
 
@@ -37,6 +39,7 @@ class TenancyServiceProvider extends ServiceProvider
     {
         $this->app->scoped(TenantContext::class, PostgresTenantContext::class);
         $this->app->scoped(CurrentTenantAccess::class);
+        $this->app->scoped(TenantCache::class, RedisTenantCache::class);
         $this->app->bind(TenantAccess::class, CurrentTenantAccess::class);
         $this->app->bind(OwnerSafeRemoval::class, LockingOwnerSafeRemoval::class);
         $this->app->bind(ApiUsage::class, StoredApiUsage::class);

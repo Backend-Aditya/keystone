@@ -5,14 +5,15 @@ namespace App\Modules\Workspaces\Http\Controllers;
 use App\Http\Controllers\Controller;
 use App\Modules\Identity\Contracts\Principal;
 use App\Modules\Tenancy\Contracts\PageFromRequest;
+use App\Modules\Tenancy\Contracts\TenantCache;
 use App\Modules\Tenancy\Contracts\TenantEvents;
 use App\Modules\Tenancy\Contracts\TenantEventType;
 use App\Modules\Workspaces\Http\Requests\StoreWorkspaceRequest;
 use App\Modules\Workspaces\Http\Requests\UpdateWorkspaceRequest;
 use App\Modules\Workspaces\Http\Resources\WorkspaceResource;
 use App\Modules\Workspaces\Models\Workspace;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Gate;
 
@@ -23,9 +24,16 @@ class WorkspaceController extends Controller
     /**
      * List the tenant's workspaces.
      */
-    public function index(Request $request): AnonymousResourceCollection
+    public function index(Request $request, TenantCache $cache): JsonResponse
     {
-        return WorkspaceResource::collection(PageFromRequest::paginate($request, Workspace::query()));
+        $read = fn (): string => (string) WorkspaceResource::collection(PageFromRequest::paginate($request, Workspace::query()))
+            ->toResponse($request)
+            ->getContent();
+
+        // Every member may see every workspace. The links in the page depend on the whole URL.
+        $json = $cache->remember('workspaces:'.hash('sha256', $request->fullUrl()), $read);
+
+        return JsonResponse::fromJsonString($json, headers: ['Content-Type' => 'application/vnd.api+json']);
     }
 
     /**

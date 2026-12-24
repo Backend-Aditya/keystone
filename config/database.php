@@ -211,8 +211,21 @@ return [
             'password' => env('REDIS_PASSWORD'),
             'port' => env('REDIS_PORT', '6379'),
             'database' => env('REDIS_LIMITS_DB', '2'),
-            'timeout' => (float) env('REDIS_LIMITS_TIMEOUT', 0.5),
-            'read_timeout' => (float) env('REDIS_LIMITS_TIMEOUT', 0.5),
+            'timeout' => (float) env('REDIS_TIMEOUT', 0.5),
+            'read_timeout' => (float) env('REDIS_TIMEOUT', 0.5),
+            'max_retries' => 0,
+        ],
+
+        // Values that tenant requests share. As above, a request must not wait long for them.
+        'tenant_cache' => [
+            'url' => env('REDIS_URL'),
+            'host' => env('REDIS_HOST', '127.0.0.1'),
+            'username' => env('REDIS_USERNAME'),
+            'password' => env('REDIS_PASSWORD'),
+            'port' => env('REDIS_PORT', '6379'),
+            'database' => env('REDIS_CACHE_DB', '1'),
+            'timeout' => (float) env('REDIS_TIMEOUT', 0.5),
+            'read_timeout' => (float) env('REDIS_TIMEOUT', 0.5),
             'max_retries' => 0,
         ],
 

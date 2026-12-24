@@ -40,3 +40,24 @@ jobs:
 
       - name: Run CI Checks
         run: composer ci:check
+
+      # One worker that is replaced often, and a short time limit, make leaks and failed recovery likely.
+      - name: Start the Image
+        run: |
+          # The container's user is not the runner's. These keys exist only for this run.
+          chmod 0644 storage/oauth-*.key
+          docker compose --profile app up -d --build --wait app
+        env:
+          APP_DB_DATABASE: keystone_test
+          OCTANE_WORKERS: 1
+          OCTANE_MAX_REQUESTS: 20
+          OCTANE_MAX_EXECUTION_TIME: 3
+
+      - name: Test the Image
+        run: vendor/bin/pest tests/Octane
+        env:
+          OCTANE_URL: http://127.0.0.1:8090
+
+      - name: Show the Image's Log
+        if: failure()
+        run: docker compose --profile app logs --tail 200 app

@@ -225,7 +225,7 @@ return [
     |
     */
 
-    'max_execution_time' => 30,
+    'max_execution_time' => (int) env('OCTANE_MAX_EXECUTION_TIME', 30),
 
     /*
     |--------------------------------------------------------------------------
@@ -255,6 +255,22 @@ return [
     'roadrunner' => [
         'command' => env('OCTANE_ROADRUNNER_COMMAND', 'vendor/bin/roadrunner-worker'),
         'http_middleware' => env('OCTANE_ROADRUNNER_HTTP_MIDDLEWARE', 'static'),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Caddy
+    |--------------------------------------------------------------------------
+    |
+    | FrankenPHP runs inside Caddy. The metrics, such as how often workers were
+    | replaced, are on the admin port, which only the container itself reaches.
+    |
+    */
+
+    'caddy' => [
+        'env' => [
+            'CADDY_GLOBAL_OPTIONS' => "auto_https disable_redirects\nmetrics",
+        ],
     ],
 
 ];

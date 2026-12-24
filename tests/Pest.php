@@ -32,7 +32,7 @@ $_SERVER['REDIS_PREFIX'] = 'tests:'.bin2hex(random_bytes(4)).':';
 
 pest()->extend(TestCase::class)
     ->use(RefreshTenantDatabase::class)
-    ->in('Feature');
+    ->in('Feature', 'Octane');
 
 /**
  * Create a tenant with one owner. Pass a user to choose the owner.

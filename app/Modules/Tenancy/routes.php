@@ -6,7 +6,7 @@ use App\Modules\Tenancy\Http\Controllers\TenantController;
 use Illuminate\Support\Facades\Route;
 use Laravel\Passport\Http\Middleware\CheckToken;
 
-Route::middleware('principal')->group(function () {
+Route::middleware(['principal', 'limit.principal'])->group(function () {
     Route::get('tenants', [TenantController::class, 'index'])
         ->middleware(CheckToken::using('tenants:read'))
         ->name('tenants.index');
@@ -15,7 +15,7 @@ Route::middleware('principal')->group(function () {
         ->name('tenants.store');
 });
 
-Route::middleware(['principal', 'tenant'])->prefix('tenants/{tenant}')->whereUuid('tenant')->group(function () {
+Route::middleware(['principal', 'tenant', 'limit.tenant'])->prefix('tenants/{tenant}')->whereUuid('tenant')->group(function () {
     Route::get('/', [TenantController::class, 'show'])
         ->middleware(CheckToken::using('tenants:read'))
         ->name('tenants.show');
@@ -27,9 +27,13 @@ Route::middleware(['principal', 'tenant'])->prefix('tenants/{tenant}')->whereUui
         ->middleware(CheckToken::using('members:read'))
         ->name('members.index');
     Route::apiResource('members', MemberController::class)
-        ->only(['store', 'update', 'destroy'])
+        ->only(['store', 'destroy'])
         ->whereUuid('member')
         ->middleware(CheckToken::using('members:write'));
+    Route::patch('members/{member}', [MemberController::class, 'update'])
+        ->whereUuid('member')
+        ->middleware(CheckToken::using('members:write'))
+        ->name('members.update');
 
     Route::get('api-clients', [ApiClientController::class, 'index'])
         ->middleware(CheckToken::using('clients:read'))

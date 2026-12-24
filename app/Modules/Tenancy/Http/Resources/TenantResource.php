@@ -18,6 +18,7 @@ class TenantResource extends JsonApiResource
     {
         return [
             'name' => $this->name,
+            'plan' => $this->plan,
             'created_at' => $this->created_at,
         ];
     }

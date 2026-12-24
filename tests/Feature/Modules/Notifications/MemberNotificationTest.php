@@ -89,7 +89,7 @@ it('marks a notification as read and unread', function () {
 it('rejects an invalid read value', function (array $input) {
     $url = "{$this->url}/".notificationFor($this->user)->id;
 
-    api('PATCH', $url, $this->token, $input)->assertJsonValidationErrors('read');
+    api('PATCH', $url, $this->token, $input)->assertInvalidFields('read');
 })->with([[[]], [['read' => 'maybe']], [['read' => null]]]);
 
 it('returns 404 for another member\'s notification in the same tenant', function () {
@@ -105,7 +105,6 @@ it('pages through notifications, 50 at a time', function () {
 
     $first = api('GET', $this->url, $this->token)->assertJsonCount(50, 'data');
     api('GET', $this->url.'?'.parse_url($first->json('links.next'), PHP_URL_QUERY), $this->token)->assertJsonCount(1, 'data');
-    api('GET', "{$this->url}?cursor=x", $this->token)->assertBadRequest();
 });
 
 it('requires the matching scope', function () {

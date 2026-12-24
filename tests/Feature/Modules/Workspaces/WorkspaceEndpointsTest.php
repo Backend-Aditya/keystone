@@ -59,7 +59,7 @@ it('refuses to change a slug', function () {
     $workspace = inTenant($this->tenant, fn () => Workspace::factory()->create(['slug' => 'before']));
 
     api('PATCH', "{$this->url}/{$workspace->id}", userToken($this->owner, WORKSPACE_SCOPES), ['name' => 'Name', 'slug' => 'after'])
-        ->assertJsonValidationErrors('slug');
+        ->assertInvalidFields('slug');
 
     expect(inTenant($this->tenant, fn () => $workspace->fresh()->slug))->toBe('before');
 });
@@ -99,7 +99,7 @@ it('returns 403 when a machine client writes with a read-only token', function (
 
 it('rejects an invalid slug', function (string $slug) {
     api('POST', $this->url, userToken($this->owner, WORKSPACE_SCOPES), ['name' => 'Design', 'slug' => $slug])
-        ->assertJsonValidationErrors('slug');
+        ->assertInvalidFields('slug');
 })->with(['Design', 'de sign', '-design', 'design-', 'de--sign', str_repeat('a', 64)]);
 
 it('rejects a slug already used in this tenant', function () {
@@ -107,7 +107,7 @@ it('rejects a slug already used in this tenant', function () {
 
     api('POST', $this->url, userToken($this->owner, WORKSPACE_SCOPES), ['name' => 'Design', 'slug' => 'design'])
         ->assertUnprocessable()
-        ->assertJsonValidationErrors('slug');
+        ->assertInvalidFields('slug');
 });
 
 it('allows the same slug in another tenant', function () {

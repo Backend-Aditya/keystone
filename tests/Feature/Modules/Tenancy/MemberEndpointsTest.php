@@ -45,26 +45,26 @@ it('adds an existing user by email, whatever its case', function () {
 
 it('rejects an unknown email', function () {
     api('POST', $this->url, userToken($this->owner, MEMBER_SCOPES), ['email' => 'nobody@example.com', 'role' => 'member'])
-        ->assertJsonValidationErrors(['email' => 'No user has this email address.']);
+        ->assertInvalidFields(['email' => 'No user has this email address.']);
 });
 
 it('rejects an unverified user, who may not own the email address', function () {
     $user = User::factory()->unverified()->create();
 
     api('POST', $this->url, userToken($this->owner, MEMBER_SCOPES), ['email' => $user->email, 'role' => 'admin'])
-        ->assertJsonValidationErrors(['email' => 'No user has this email address.']);
+        ->assertInvalidFields(['email' => 'No user has this email address.']);
 
     expect(storedRole($user))->toBeNull();
 });
 
 it('rejects a user who is already a member', function () {
     api('POST', $this->url, userToken($this->owner, MEMBER_SCOPES), ['email' => $this->owner->email, 'role' => 'member'])
-        ->assertJsonValidationErrors(['email' => 'This user is already a member.']);
+        ->assertInvalidFields(['email' => 'This user is already a member.']);
 });
 
 it('rejects an invalid role', function (mixed $role) {
     api('POST', $this->url, userToken($this->owner, MEMBER_SCOPES), ['email' => User::factory()->create()->email, 'role' => $role])
-        ->assertJsonValidationErrors('role');
+        ->assertInvalidFields('role');
 })->with(['unknown' => 'superuser', 'missing' => null, 'array' => [['owner']]]);
 
 it('returns 403 when a member adds someone', function () {
@@ -121,8 +121,8 @@ it('refuses to remove or demote the last owner', function () {
     $token = userToken($this->owner, MEMBER_SCOPES);
     $message = 'A tenant must keep at least one owner.';
 
-    api('PATCH', "{$this->url}/{$membership->id}", $token, ['role' => 'member'])->assertJsonValidationErrors(['role' => $message]);
-    api('DELETE', "{$this->url}/{$membership->id}", $token)->assertJsonValidationErrors(['member' => $message]);
+    api('PATCH', "{$this->url}/{$membership->id}", $token, ['role' => 'member'])->assertInvalidFields(['role' => $message]);
+    api('DELETE', "{$this->url}/{$membership->id}", $token)->assertInvalidFields(['member' => $message]);
 
     expect(storedRole($this->owner))->toBe(TenantRole::Owner);
 });

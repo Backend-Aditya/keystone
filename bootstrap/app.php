@@ -1,11 +1,13 @@
 <?php
 
+use App\Http\JsonApi\ErrorResponse;
 use App\Http\Middleware\HandleAppearance;
 use App\Http\Middleware\HandleInertiaRequests;
+use App\Http\Middleware\LimitPrincipal;
 use App\Http\Middleware\RejectUnstorableText;
 use App\Modules\Identity\Http\Middleware\AuthenticatePrincipal;
 use App\Modules\Tenancy\Http\Middleware\EstablishTenantContext;
-use Illuminate\Database\UniqueConstraintViolationException;
+use App\Modules\Tenancy\Http\Middleware\LimitTenant;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -25,11 +27,14 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->alias([
             'principal' => AuthenticatePrincipal::class,
             'tenant' => EstablishTenantContext::class,
+            'limit.principal' => LimitPrincipal::class,
+            'limit.tenant' => LimitTenant::class,
         ]);
 
         // Route models can only be found once the tenant is known.
         $middleware->prependToPriorityList(before: SubstituteBindings::class, prepend: AuthenticatePrincipal::class);
         $middleware->prependToPriorityList(before: SubstituteBindings::class, prepend: EstablishTenantContext::class);
+        $middleware->prependToPriorityList(before: SubstituteBindings::class, prepend: LimitTenant::class);
 
         $middleware->encryptCookies(except: ['appearance', 'sidebar_state']);
 
@@ -44,12 +49,12 @@ return Application::configure(basePath: dirname(__DIR__))
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
+        // Request::is() matches nothing when the URL holds invalid UTF-8.
+        $isApi = fn (Request $request): bool => str_starts_with($request->path(), 'api/');
+
         $exceptions->shouldRenderJsonWhen(
-            fn (Request $request) => $request->is('api/*') || $request->expectsJson(),
+            fn (Request $request) => $isApi($request) || $request->expectsJson(),
         );
 
-        // Validation catches duplicates first, so this means a simultaneous request won.
-        $exceptions->render(fn (UniqueConstraintViolationException $e, Request $request) => $request->is('api/*')
-            ? response()->json(['message' => 'This conflicts with an existing record.'], 409)
-            : null);
+        $exceptions->render(fn (Throwable $e, Request $request) => $isApi($request) ? ErrorResponse::from($e) : null);
     })->create();

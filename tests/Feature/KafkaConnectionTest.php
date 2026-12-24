@@ -5,7 +5,7 @@ use Junges\Kafka\Contracts\ConsumerMessage;
 use Junges\Kafka\Facades\Kafka;
 
 it('publishes a message and consumes it again', function () {
-    $topic = 'test.'.Str::uuid();
+    $topic = testTopic();
     $body = ['value' => Str::random()];
     $received = null;
 

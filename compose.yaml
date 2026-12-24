@@ -72,6 +72,21 @@ services:
             timeout: 5s
             retries: 30
 
+    redis:
+        image: redis:8.12.2-alpine
+        # Rate limits and request counts survive a restart.
+        command: ['redis-server', '--appendonly', 'yes']
+        ports:
+            - '127.0.0.1:6379:6379'
+        volumes:
+            - redis-data:/data
+        healthcheck:
+            test: ['CMD', 'redis-cli', 'ping']
+            interval: 2s
+            timeout: 3s
+            retries: 30
+
 volumes:
     postgres-data:
     redpanda-data:
+    redis-data:

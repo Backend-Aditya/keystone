@@ -22,8 +22,13 @@ use Laravel\Passport\ClientRepository;
 use RdKafka\Conf;
 use RdKafka\KafkaConsumer;
 use RdKafka\TopicPartition;
+use Symfony\Component\Process\Process;
+use Tests\OpenApiContract;
 use Tests\RefreshTenantDatabase;
 use Tests\TestCase;
+
+// Keeps the limits and counts of this run apart from other runs. Must be set before the application starts.
+$_SERVER['REDIS_PREFIX'] = 'tests:'.bin2hex(random_bytes(4)).':';
 
 pest()->extend(TestCase::class)
     ->use(RefreshTenantDatabase::class)
@@ -68,6 +73,11 @@ function userPrincipal(User $user): Principal
     return new Principal(PrincipalType::User, (string) $user->id);
 }
 
+function systemPrincipal(): Principal
+{
+    return new Principal(PrincipalType::System, 'console');
+}
+
 /**
  * Read the events in the tenant's outbox, oldest first.
  *
@@ -106,6 +116,27 @@ function deliver(string $consumer, TenantEvent ...$events): void
     foreach ($events as $event) {
         app(IdempotentEventRunner::class)->run($consumer, $event);
     }
+}
+
+/**
+ * Name a Kafka topic for one test. It and its dead letter topic are deleted when the test run ends, because the local
+ * broker has room for only a few hundred.
+ */
+function testTopic(): string
+{
+    static $topics = [];
+
+    if ($topics === []) {
+        register_shutdown_function(function () use (&$topics) {
+            // The PHP extension cannot delete topics. Those that were never created are only reported.
+            (new Process(['docker', 'compose', 'exec', '-T', 'redpanda', 'rpk', 'topic', 'delete', ...$topics], dirname(__DIR__)))->run();
+        });
+    }
+
+    $topic = 'test.'.Str::uuid();
+    array_push($topics, $topic, "{$topic}.dlq");
+
+    return $topic;
 }
 
 /**
@@ -197,6 +228,29 @@ function createMachineClient(array $scopes = []): MachineCredentials
 }
 
 /**
+ * Expect a validation error for each field. Pass field => message to check the message too.
+ *
+ * @param  string|array<array-key, string>  $fields
+ */
+TestResponse::macro('assertInvalidFields', function (string|array $fields): TestResponse {
+    /** @var TestResponse $this */
+    $this->assertUnprocessable();
+    $details = collect($this->json('errors'))->pluck('detail', 'source.pointer');
+
+    foreach ((array) $fields as $field => $message) {
+        $pointer = '/'.str_replace('.', '/', is_int($field) ? $message : $field);
+
+        expect($details)->toHaveKey($pointer);
+
+        if (! is_int($field)) {
+            expect($details[$pointer])->toBe($message);
+        }
+    }
+
+    return $this;
+});
+
+/**
  * Drop state that lives for one request in production but would survive between requests in a test.
  */
 function startNewRequest(): void
@@ -206,7 +260,7 @@ function startNewRequest(): void
 }
 
 /**
- * Send an API request, authenticated only by the given token.
+ * Send an API request, authenticated only by the given token, and check the response against openapi.yaml.
  *
  * @param  array<string, mixed>  $data
  */
@@ -216,5 +270,5 @@ function api(string $method, string $uri, ?string $token = null, array $data = [
 
     $test = $token === null ? test()->withoutToken() : test()->withToken($token);
 
-    return $test->json($method, "/api/v1{$uri}", $data);
+    return tap($test->json($method, "/api/v1{$uri}", $data), OpenApiContract::assertDescribes(...));
 }

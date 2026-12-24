@@ -2,14 +2,14 @@
 
 A backend that many organisations (tenants) share. Each tenant has members, API clients and workspaces, and PostgreSQL itself keeps their data apart.
 
-Built with PHP 8.5, Laravel 13, PostgreSQL 17, PgBouncer, Kafka (Redpanda locally) and Laravel Passport.
+Built with PHP 8.5, Laravel 13, PostgreSQL 17, PgBouncer, Kafka (Redpanda locally), Redis and Laravel Passport.
 
 ## Local setup
 
-You need PHP 8.5 with `pdo_pgsql` and `rdkafka`, Composer, Node 22 and Docker.
+You need PHP 8.5 with `pdo_pgsql`, `rdkafka` and `redis`, Composer, Node 22 and Docker.
 
 ```bash
-docker compose up -d --wait   # PostgreSQL, PgBouncer and Redpanda
+docker compose up -d --wait   # PostgreSQL, PgBouncer, Redpanda and Redis
 composer setup                # dependencies, .env, keys, migrations, assets
 composer dev                  # server, queue worker and Vite
 ```
@@ -40,6 +40,15 @@ SQL
 
 Then copy the `DB_RELAY_*` and `KAFKA_*` lines from `.env.example` to your `.env`, and migrate with `php artisan migrate --database=pgsql_owner`.
 
+### Upgrading from milestone 2
+
+1. Start Redis with `docker compose up -d --wait`.
+2. Copy the `REDIS_*` and `AUDIT_KEY` lines from `.env.example` to your `.env`.
+3. Migrate with `php artisan migrate --database=pgsql_owner`.
+4. Start the new `audit` worker. It begins with the oldest event that Kafka still holds.
+
+API clients must be updated too: error bodies now follow JSON:API, lists return 50 items at a time, and the `cursor` parameter is now `page[cursor]`.
+
 ## How tenants are isolated
 
 - Every table with tenant data has row-level security, with `FORCE` so that it applies to the table's owner as well.
@@ -57,15 +66,15 @@ API request ──> one transaction: the change + its event in `outbox`
               events:relay (one active at a time)
                           │
           Kafka topic keystone.tenant-events, keyed by tenant
-             │                   │                    │
-         activity              usage            notifications
-       activity feed      counts per tenant    each member's inbox
+             │                 │                 │                 │
+         activity            usage         notifications         audit
+      activity feed    counts per tenant   members' inboxes   tamper-evident log
 ```
 
 - **Nothing is lost.** The event is saved in the same transaction as the change, so there is never one without the other. If Kafka is down, the API keeps working and the relay catches up later.
 - **Nothing is applied twice.** Kafka can deliver an event again after a crash. Each consumer saves the event's id in the same transaction as its own changes, and skips ids it has seen.
 - **Order is kept.** All events of a tenant go to the same partition, and only one relay publishes at a time.
-- **One bad message does not block the rest.** After three retries it goes to `keystone.tenant-events.dlq`. If the database is unreachable, the consumer stops instead and starts again with the same event.
+- **One bad message does not block the rest.** After three retries it goes to `keystone.tenant-events.dlq`. If the database is unreachable, the consumer stops instead and starts again with the same event. After fixing the cause, `php artisan events:replay-dead-letters` sends the failed events again. Consumers that already applied one skip it.
 
 `tests/Feature/EventPipelineTest.php` crashes the relay and every consumer halfway, and checks that each event was applied exactly once.
 
@@ -76,20 +85,51 @@ php artisan events:relay
 php artisan events:consume activity
 php artisan events:consume usage
 php artisan events:consume notifications
-php artisan schedule:work   # deletes old events every day; use cron in production
+php artisan events:consume audit
+php artisan schedule:work   # stores request counts, checks the audit log, deletes old events; use cron in production
 ```
+
+When you add an event type, deploy the consumers before the code that records it.
 
 ## API
 
 All routes are under `/api/v1` and need a Passport token with the right scope. Users sign in through the authorization code flow with PKCE. Machines use client credentials, created by a tenant's owner or admin under `/tenants/{tenant}/api-clients`.
 
-Run `php artisan route:list --path=api` to see every route.
+`openapi.yaml` describes every route, and the API serves it at `/api/v1/openapi.yaml`. The tests check every API response against it, so it cannot fall behind the code.
+
+- **Format:** requests are plain JSON. Responses and errors follow [JSON:API 1.1](https://jsonapi.org/format/).
+- **Lists** return 50 items. Ask for up to 100 with `page[size]`, and follow `links.next` for more.
+
+### Plans and rate limits
+
+Everyone in a tenant shares one limit, set by its plan:
+
+| Plan         | Requests per minute |
+| ------------ | ------------------- |
+| `free`       | 60                  |
+| `pro`        | 600                 |
+| `enterprise` | 6,000               |
+
+There is no billing yet, so change a plan with `php artisan tenants:plan {tenant} {plan}`.
+
+Responses state what is left in the `RateLimit` and `RateLimit-Policy` headers, which follow an IETF draft that is not final. A request over the limit gets a 429 with `Retry-After`.
+
+Redis counts the requests, and `usage:flush` stores the totals in PostgreSQL every minute. The usage endpoint shows them for today and this month. If Redis is down, the API keeps working, but it neither limits nor counts requests.
+
+### Audit log
+
+Owners, admins and API clients can read the log of every change at `/tenants/{tenant}/audit-log`. It remains in the database after the tenant is deleted, although the API can no longer show it.
+
+Each entry holds a hash of its content and of the entry before it, signed with `AUDIT_KEY`. Changing, removing or reordering entries breaks the chain, and `php artisan audit:verify` reports where. It runs every day and logs a critical error if a chain is broken.
+
+- **Use a long random `AUDIT_KEY` in production, and never change it.** Older entries would no longer verify.
+- **The log alone cannot show that its newest entries were cut off.** `audit:verify` prints the length and last hash of each log. Store them somewhere else to compare later.
 
 ## Status
 
 - [x] Milestone 1: modules, tenancy, row-level security and Passport
 - [x] Milestone 2: outbox, Kafka relay, safe consumers, read models and notifications
-- [ ] Milestone 3: OpenAPI spec, rate limits, usage metering and audit log
+- [x] Milestone 3: OpenAPI spec, rate limits, usage metering and audit log
 - [ ] Milestone 4: Octane with FrankenPHP, caching, read replica and state-leak tests
 - [ ] Milestone 5: OpenTelemetry, dashboards, service-level objectives and load tests
 - [ ] Milestone 6: Terraform for AWS, blue-green releases and zero-downtime migrations

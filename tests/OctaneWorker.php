@@ -66,7 +66,8 @@ final class OctaneWorker
         $this->use($this->application());
 
         try {
-            $this->worker->handle($request, new RequestContext(['request' => $request]));
+            // Octane's FrankenPHP loop handles requests under an "@" as well, which hides PHP's warnings.
+            @$this->worker->handle($request, new RequestContext(['request' => $request]));
         } finally {
             $this->use($this->testApplication);
         }

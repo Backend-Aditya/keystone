@@ -120,3 +120,9 @@ it('shows each browser session its own user', function () {
         ->and($visit(null))->toBeNull()
         ->and($visit($this->alice))->toBe('Alice');
 });
+
+it('turns PHP warnings into errors, as outside a worker', function () {
+    $this->worker->application()->make('router')->get('api/v1/warning', fn () => ['value' => [][request()->query('key', 'missing')]]);
+
+    $this->worker->api('GET', '/warning')->assertInternalServerError();
+});

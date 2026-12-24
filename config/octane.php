@@ -1,5 +1,6 @@
 <?php
 
+use App\Listeners\ReportEveryPhpError;
 use Laravel\Octane\Contracts\OperationTerminated;
 use Laravel\Octane\Events\OperationReleased;
 use Laravel\Octane\Events\RequestHandled;
@@ -73,6 +74,7 @@ return [
         ],
 
         RequestReceived::class => [
+            ReportEveryPhpError::class,
             ...Octane::prepareApplicationForNextOperation(),
             ...Octane::prepareApplicationForNextRequest(),
             //

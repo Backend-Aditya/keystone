@@ -134,14 +134,15 @@ services:
             DB_REPLICA_PORT: 5432
             KAFKA_BROKERS: redpanda:9092
             REDIS_HOST: redis
+            TENANT_CACHE_SECONDS: ${TENANT_CACHE_SECONDS:-60}
             OCTANE_WORKERS: ${OCTANE_WORKERS:-8}
             OCTANE_MAX_REQUESTS: ${OCTANE_MAX_REQUESTS:-500}
             OCTANE_MAX_EXECUTION_TIME: ${OCTANE_MAX_EXECUTION_TIME:-30}
         ports:
             - '127.0.0.1:${APP_PORT:-8090}:8000'
         volumes:
-            - ./storage/oauth-private.key:/app/storage/oauth-private.key:ro
-            - ./storage/oauth-public.key:/app/storage/oauth-public.key:ro
+            - ./storage/oauth-private.key:/run/secrets/oauth-private.key:ro
+            - ./storage/oauth-public.key:/run/secrets/oauth-public.key:ro
         depends_on:
             pgbouncer:
                 condition: service_healthy

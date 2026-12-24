@@ -86,6 +86,35 @@ services:
             timeout: 3s
             retries: 30
 
+    # The app as it runs in production. Start it with: docker compose --profile app up -d --build --wait
+    app:
+        build: .
+        image: keystone-app
+        profiles: ['app']
+        env_file: .env
+        environment:
+            APP_ENV: production
+            APP_DEBUG: 'false'
+            APP_URL: http://127.0.0.1:${APP_PORT:-8090}
+            LOG_CHANNEL: stderr
+            DB_HOST: pgbouncer
+            DB_OWNER_HOST: postgres
+            DB_RELAY_HOST: postgres
+            KAFKA_BROKERS: redpanda:9092
+            REDIS_HOST: redis
+            OCTANE_WORKERS: ${OCTANE_WORKERS:-8}
+            OCTANE_MAX_REQUESTS: ${OCTANE_MAX_REQUESTS:-500}
+        ports:
+            - '127.0.0.1:${APP_PORT:-8090}:8000'
+        volumes:
+            - ./storage/oauth-private.key:/app/storage/oauth-private.key:ro
+            - ./storage/oauth-public.key:/app/storage/oauth-public.key:ro
+        depends_on:
+            pgbouncer:
+                condition: service_healthy
+            redis:
+                condition: service_healthy
+
 volumes:
     postgres-data:
     redpanda-data:

@@ -10,9 +10,12 @@ use App\Modules\Tenancy\Events\IdempotentEventRunner;
 use App\Modules\Tenancy\Models\Membership;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Str;
+use Junges\Kafka\Events\MessageConsumed;
 use Junges\Kafka\Exceptions\ConsumerException;
 use Junges\Kafka\Facades\Kafka;
+use RdKafka\KafkaConsumer;
 
 beforeEach(function () {
     config([
@@ -210,3 +213,36 @@ it('prunes processed events only once Kafka no longer has them', function () {
         $this->user->delete();
     }
 });
+
+/**
+ * Count the Kafka clients that have threads in this process. Only Linux can tell.
+ */
+function runningKafkaClients(): int
+{
+    $threads = array_map(fn (string $file) => trim((string) @file_get_contents($file)), glob('/proc/self/task/*/comm') ?: []);
+
+    return count(array_keys($threads, 'rdk:main', true));
+}
+
+it('frees its Kafka clients when it stops', function (bool $crash) {
+    $client = null;
+    app()->afterResolving(KafkaConsumer::class, function (KafkaConsumer $resolved) use (&$client) {
+        $client = WeakReference::create($resolved);
+    });
+
+    if ($crash) {
+        Event::listen(MessageConsumed::class, fn (MessageConsumed $event) => throw ConsumerException::stoppedOnFailure($event->message, new RuntimeException('Crashed.')));
+    }
+
+    publishBody(workspaceEvent('first')->toArray());
+    gc_collect_cycles();
+    $clients = runningKafkaClients();
+    rescue(fn () => consumeEvents(), report: false);
+    gc_collect_cycles();
+
+    // The threads of a client that remains crash PHP, when it unloads the extension at exit.
+    expect($this->handled)->toBe(['first'])
+        ->and($client)->toBeInstanceOf(WeakReference::class)
+        ->and($client?->get())->toBeNull()
+        ->and(runningKafkaClients())->toBe($clients);
+})->with(['done' => false, 'crashed' => true]);

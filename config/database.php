@@ -120,6 +120,25 @@ return [
             'sslmode' => env('DB_SSLMODE', 'prefer'),
         ],
 
+        // A read-only copy that can be slightly behind. Without a host, ReportReads uses the primary instead.
+        'pgsql_replica' => [
+            'driver' => 'pgsql',
+            'host' => env('DB_REPLICA_HOST'),
+            'port' => env('DB_REPLICA_PORT', '5434'),
+            'database' => env('DB_DATABASE', 'keystone'),
+            'username' => env('DB_USERNAME', 'keystone_app'),
+            'password' => env('DB_PASSWORD', ''),
+            'charset' => env('DB_CHARSET', 'utf8'),
+            'prefix' => '',
+            'prefix_indexes' => true,
+            'search_path' => 'public',
+            'sslmode' => env('DB_SSLMODE', 'prefer'),
+            'options' => [
+                // Seconds to connect. PostgreSQL's client allows no less.
+                PDO::ATTR_TIMEOUT => 2,
+            ],
+        ],
+
         // Reads every tenant's outbox to publish it, and can touch nothing but the event tables.
         // Connected directly to PostgreSQL.
         'pgsql_relay' => [
@@ -211,8 +230,21 @@ return [
             'password' => env('REDIS_PASSWORD'),
             'port' => env('REDIS_PORT', '6379'),
             'database' => env('REDIS_LIMITS_DB', '2'),
-            'timeout' => (float) env('REDIS_LIMITS_TIMEOUT', 0.5),
-            'read_timeout' => (float) env('REDIS_LIMITS_TIMEOUT', 0.5),
+            'timeout' => (float) env('REDIS_TIMEOUT', 0.5),
+            'read_timeout' => (float) env('REDIS_TIMEOUT', 0.5),
+            'max_retries' => 0,
+        ],
+
+        // Values that tenant requests share. As above, a request must not wait long for them.
+        'tenant_cache' => [
+            'url' => env('REDIS_URL'),
+            'host' => env('REDIS_HOST', '127.0.0.1'),
+            'username' => env('REDIS_USERNAME'),
+            'password' => env('REDIS_PASSWORD'),
+            'port' => env('REDIS_PORT', '6379'),
+            'database' => env('REDIS_CACHE_DB', '1'),
+            'timeout' => (float) env('REDIS_TIMEOUT', 0.5),
+            'read_timeout' => (float) env('REDIS_TIMEOUT', 0.5),
             'max_retries' => 0,
         ],
 

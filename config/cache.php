@@ -84,6 +84,12 @@ return [
             'lock_connection' => env('REDIS_CACHE_LOCK_CONNECTION', 'default'),
         ],
 
+        // Used by TenantCache, whatever the default store is.
+        'tenants' => [
+            'driver' => 'redis',
+            'connection' => 'tenant_cache',
+        ],
+
         'dynamodb' => [
             'driver' => 'dynamodb',
             'key' => env('AWS_ACCESS_KEY_ID'),
@@ -132,5 +138,18 @@ return [
     */
 
     'serializable_classes' => false,
+
+    /*
+    |--------------------------------------------------------------------------
+    | Tenant Cache
+    |--------------------------------------------------------------------------
+    |
+    | How many seconds TenantCache remembers a value. A change is seen at once,
+    | except when a read overlaps it: then the old value can stay this long.
+    | Set it to 0 to turn the cache off.
+    |
+    */
+
+    'tenant_seconds' => (int) env('TENANT_CACHE_SECONDS', 60),
 
 ];

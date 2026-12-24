@@ -10,6 +10,14 @@ services:
         volumes:
             - postgres-data:/var/lib/postgresql/data
             - ./docker/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+            - ./docker/postgres/pg_hba.conf:/etc/postgresql/pg_hba.conf:ro
+        command:
+            - postgres
+            - -c
+            - hba_file=/etc/postgresql/pg_hba.conf
+            # A replica that is stopped for long must be copied again, but it cannot fill the primary's disk.
+            - -c
+            - max_slot_wal_keep_size=1GB
         healthcheck:
             # The image listens on TCP only after the init script has finished.
             test:
@@ -22,6 +30,32 @@ services:
                     'keystone_owner',
                     '-d',
                     'keystone_test',
+                ]
+            interval: 2s
+            timeout: 3s
+            retries: 30
+
+    # Follows the primary, and answers only reads. Roles and permissions are copied too.
+    postgres-replica:
+        image: postgres:17-alpine
+        user: postgres
+        environment:
+            PGPASSWORD: keystone_replication
+        ports:
+            - '127.0.0.1:5434:5432'
+        volumes:
+            - replica-data:/var/lib/postgresql/data
+            - ./docker/postgres/replica.sh:/usr/local/bin/replica.sh:ro
+        entrypoint: ['sh', '/usr/local/bin/replica.sh']
+        depends_on:
+            postgres:
+                condition: service_healthy
+        healthcheck:
+            # It also answers when it no longer follows the primary, with data that gets older and older.
+            test:
+                [
+                    'CMD-SHELL',
+                    'psql -h 127.0.0.1 -U postgres -Atc "select status from pg_stat_wal_receiver" | grep -q streaming',
                 ]
             interval: 2s
             timeout: 3s
@@ -86,7 +120,42 @@ services:
             timeout: 3s
             retries: 30
 
+    # The app as it runs in production. Start it with: docker compose --profile app up -d --build --wait
+    app:
+        build: .
+        image: keystone-app
+        profiles: ['app']
+        env_file: .env
+        environment:
+            APP_ENV: production
+            APP_DEBUG: 'false'
+            APP_URL: http://127.0.0.1:${APP_PORT:-8090}
+            LOG_CHANNEL: stderr
+            DB_DATABASE: ${APP_DB_DATABASE:-keystone}
+            DB_HOST: pgbouncer
+            DB_OWNER_HOST: postgres
+            DB_RELAY_HOST: postgres
+            DB_REPLICA_HOST: ${APP_REPLICA_HOST-postgres-replica}
+            DB_REPLICA_PORT: 5432
+            KAFKA_BROKERS: redpanda:9092
+            REDIS_HOST: redis
+            TENANT_CACHE_SECONDS: ${TENANT_CACHE_SECONDS:-60}
+            OCTANE_WORKERS: ${OCTANE_WORKERS:-8}
+            OCTANE_MAX_REQUESTS: ${OCTANE_MAX_REQUESTS:-500}
+            OCTANE_MAX_EXECUTION_TIME: ${OCTANE_MAX_EXECUTION_TIME:-30}
+        ports:
+            - '127.0.0.1:${APP_PORT:-8090}:8000'
+        volumes:
+            - ./storage/oauth-private.key:/run/secrets/oauth-private.key:ro
+            - ./storage/oauth-public.key:/run/secrets/oauth-public.key:ro
+        depends_on:
+            pgbouncer:
+                condition: service_healthy
+            redis:
+                condition: service_healthy
+
 volumes:
     postgres-data:
+    replica-data:
     redpanda-data:
     redis-data:

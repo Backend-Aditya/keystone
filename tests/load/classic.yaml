@@ -1,0 +1,30 @@
+# The same image without Octane: every request starts Laravel anew. Used only to compare.
+# docker compose -f compose.yaml -f tests/load/classic.yaml --profile app up -d --wait app
+services:
+    app:
+        entrypoint:
+            [
+                'sh',
+                '-c',
+                'install -m 600 /run/secrets/oauth-*.key storage/ && php artisan optimize && exec frankenphp run --config /etc/classic.Caddyfile',
+            ]
+        configs:
+            - source: classic
+              target: /etc/classic.Caddyfile
+
+configs:
+    classic:
+        content: |
+            {
+                admin off
+                auto_https off
+                frankenphp {
+                    num_threads 8
+                }
+            }
+
+            :8000 {
+                root * /app/public
+                encode zstd br gzip
+                php_server
+            }

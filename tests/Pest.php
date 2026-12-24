@@ -32,7 +32,7 @@ $_SERVER['REDIS_PREFIX'] = 'tests:'.bin2hex(random_bytes(4)).':';
 
 pest()->extend(TestCase::class)
     ->use(RefreshTenantDatabase::class)
-    ->in('Feature');
+    ->in('Feature', 'Octane');
 
 /**
  * Create a tenant with one owner. Pass a user to choose the owner.
@@ -271,4 +271,16 @@ function api(string $method, string $uri, ?string $token = null, array $data = [
     $test = $token === null ? test()->withoutToken() : test()->withToken($token);
 
     return tap($test->json($method, "/api/v1{$uri}", $data), OpenApiContract::assertDescribes(...));
+}
+
+/**
+ * Read the policy name, the available quota and the window from the RateLimit header.
+ *
+ * @return array{policy: string, available: int, window: int}
+ */
+function rateLimit(TestResponse $response): array
+{
+    expect(preg_match('/^"([a-z]+)";a=(\d+);w=(\d+)$/', (string) $response->headers->get('RateLimit'), $parts))->toBe(1);
+
+    return ['policy' => $parts[1], 'available' => (int) $parts[2], 'window' => (int) $parts[3]];
 }

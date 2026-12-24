@@ -3,6 +3,7 @@
 namespace App\Modules\Tenancy\Events;
 
 use App\Modules\Identity\Contracts\Principal;
+use App\Modules\Tenancy\Contracts\TenantCache;
 use App\Modules\Tenancy\Contracts\TenantContext;
 use App\Modules\Tenancy\Contracts\TenantEvent;
 use App\Modules\Tenancy\Contracts\TenantEvents;
@@ -13,7 +14,7 @@ use Illuminate\Support\Str;
 
 final readonly class OutboxTenantEvents implements TenantEvents
 {
-    public function __construct(private TenantContext $context) {}
+    public function __construct(private TenantContext $context, private TenantCache $cache) {}
 
     public function record(TenantEventType $type, string $subjectId, array $data, Principal $actor): void
     {
@@ -33,5 +34,7 @@ final readonly class OutboxTenantEvents implements TenantEvents
             'type' => $type->value,
             'payload' => json_encode($event->toArray(), JSON_THROW_ON_ERROR),
         ]);
+
+        $this->cache->forgetAfterCommit();
     }
 }

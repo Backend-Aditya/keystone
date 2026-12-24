@@ -8,18 +8,18 @@ use Illuminate\Support\Facades\DB;
 
 final class StoredApiUsage implements ApiUsage
 {
-    public function today(): int
+    public function today(?string $connection = null): int
     {
-        return $this->since(CarbonImmutable::now('UTC'));
+        return $this->since(CarbonImmutable::now('UTC'), $connection);
     }
 
-    public function thisMonth(): int
+    public function thisMonth(?string $connection = null): int
     {
-        return $this->since(CarbonImmutable::now('UTC')->startOfMonth());
+        return $this->since(CarbonImmutable::now('UTC')->startOfMonth(), $connection);
     }
 
-    private function since(CarbonImmutable $day): int
+    private function since(CarbonImmutable $day, ?string $connection): int
     {
-        return (int) DB::table('api_usage')->where('day', '>=', $day->toDateString())->sum('requests');
+        return (int) DB::connection($connection)->table('api_usage')->where('day', '>=', $day->toDateString())->sum('requests');
     }
 }

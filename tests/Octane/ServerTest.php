@@ -1,0 +1,140 @@
+<?php
+
+use App\Models\User;
+use App\Modules\Tenancy\Contracts\TenantPlan;
+use App\Modules\Tenancy\Models\Tenant;
+use App\Modules\Workspaces\Models\Workspace;
+use Illuminate\Http\Client\Pool;
+use Illuminate\Http\Client\Response;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Process;
+use Laravel\Passport\Passport;
+
+/*
+ * Runs against the image, started as the README describes: one worker, 20 requests per worker, 3 seconds per request,
+ * and the test database.
+ */
+
+beforeEach(function () {
+    // The server sees only committed rows. Leave the test's transaction, and clean up by hand.
+    DB::commit();
+    $this->tenants = [];
+    $this->tokens = [];
+
+    foreach (['Acme', 'Globex'] as $name) {
+        $user = User::factory()->create();
+        $tenant = createTenant($user, $name);
+        inTenant($tenant, fn () => $tenant->forceFill(['plan' => TenantPlan::Enterprise])->save());
+        inTenant($tenant, fn () => Workspace::factory()->create(['name' => "{$name} workspace"]));
+        $this->tenants[] = $tenant;
+        $this->tokens[$tenant->id] = userToken($user, Passport::scopeIds());
+    }
+});
+
+afterEach(function () {
+    foreach ($this->tenants as $tenant) {
+        inTenant($tenant, fn () => Tenant::query()->whereKey($tenant->id)->delete());
+    }
+
+    foreach (['oauth_access_tokens', 'oauth_clients', 'users'] as $table) {
+        DB::table($table)->delete();
+    }
+
+    DB::connection('pgsql_owner')->table('outbox')->delete();
+});
+
+function server(Tenant $tenant, string $uri = '/workspaces'): string
+{
+    return env('OCTANE_URL')."/api/v1/tenants/{$tenant->id}{$uri}";
+}
+
+function readWorkspaces(Tenant $tenant): Response
+{
+    return Http::withToken(test()->tokens[$tenant->id])->acceptJson()->timeout(20)->get(server($tenant));
+}
+
+/**
+ * How often FrankenPHP replaced a worker since it started.
+ */
+function workerRestarts(): int
+{
+    $metrics = Process::path(base_path())->run('docker compose --profile app exec -T app curl -s http://localhost:2019/metrics')->throw()->output();
+
+    expect($metrics)->toContain('frankenphp_total_workers');
+
+    // The counter does not exist before the first restart.
+    return preg_match('/^frankenphp_worker_restarts\S* (\d+)/m', $metrics, $match) === 1 ? (int) $match[1] : 0;
+}
+
+it('answers everyone with their own data while the worker is replaced again and again', function () {
+    $restarts = workerRestarts();
+    $expected = [];
+
+    $responses = Http::pool(function (Pool $pool) use (&$expected) {
+        foreach (range(0, 99) as $i) {
+            $tenant = $this->tenants[$i % 2];
+            $expected[$i] = ["{$tenant->name} workspace"];
+            $pool->as((string) $i)->withToken($this->tokens[$tenant->id])->acceptJson()->timeout(30)->get(server($tenant));
+        }
+    }, concurrency: 10);
+
+    foreach ($expected as $i => $names) {
+        expect($responses[$i])->toBeInstanceOf(Response::class)
+            ->and($responses[$i]->status())->toBe(200)
+            ->and($responses[$i]->json('data.*.attributes.name'))->toBe($names);
+    }
+
+    expect(workerRestarts() - $restarts)->toBeGreaterThanOrEqual(4);
+});
+
+it('fails at most once when its database connection is lost', function (Closure $loseConnection) {
+    [$acme, $globex] = $this->tenants;
+    expect(readWorkspaces($acme)->status())->toBe(200);
+
+    $loseConnection();
+    // The test's own connection is lost too.
+    DB::purge();
+    readWorkspaces($acme);
+
+    expect(readWorkspaces($globex)->json('data.*.attributes.name'))->toBe(['Globex workspace'])
+        ->and(readWorkspaces($acme)->json('data.*.attributes.name'))->toBe(['Acme workspace']);
+})->with([
+    'PostgreSQL ends it' => [function () {
+        // Past PgBouncer, because it may have lent its only connection to this test. A role may end its own connections.
+        $owner = config('database.connections.pgsql_owner');
+        config(['database.connections.direct' => ['host' => $owner['host'], 'port' => $owner['port']] + config('database.connections.pgsql')]);
+
+        expect(DB::connection('direct')->select('select pg_terminate_backend(pid) from pg_stat_activity where usename = current_user and datname = current_database() and pid <> pg_backend_pid()'))
+            ->not->toBeEmpty();
+        DB::purge('direct');
+    }],
+    'PgBouncer restarts' => [function () {
+        Process::path(base_path())->run('docker compose restart --timeout 1 pgbouncer')->throw();
+        Process::path(base_path())->run('docker compose up -d --wait --no-recreate pgbouncer')->throw();
+    }],
+]);
+
+it('gives the next user their own data after a request that took too long', function () {
+    [$acme, $globex] = $this->tenants;
+    $workspace = inTenant($acme, fn () => Workspace::query()->firstOrFail());
+    $restarts = workerRestarts();
+    $lock = DB::connection('pgsql_owner');
+    $lock->beginTransaction();
+    $lock->select("select set_config('app.tenant_id', ?, true)", [$acme->id]);
+    $lock->select('select 1 from workspaces where id = ? for update', [$workspace->id]);
+
+    try {
+        // Waits for the lock for longer than a request may take.
+        $slow = rescue(fn () => Http::withToken($this->tokens[$acme->id])->acceptJson()->timeout(15)
+            ->patch(server($acme, "/workspaces/{$workspace->id}"), ['name' => 'Changed']), report: false);
+    } finally {
+        $lock->rollBack();
+    }
+
+    expect($slow?->successful() ?? false)->toBeFalse()
+        ->and(readWorkspaces($globex)->json('data.*.attributes.name'))->toBe(['Globex workspace'])
+        ->and(readWorkspaces($acme)->json('data.*.attributes.name'))->toBe(['Acme workspace'])
+        // The server itself kept running.
+        ->and(workerRestarts())->toBeGreaterThanOrEqual($restarts);
+});

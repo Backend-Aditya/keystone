@@ -3,7 +3,6 @@
 namespace App\Modules\Notifications\Http\Resources;
 
 use App\Modules\Notifications\Models\TenantUsage;
-use App\Modules\Tenancy\Contracts\ApiUsage;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\JsonApi\JsonApiResource;
 
@@ -12,7 +11,7 @@ use Illuminate\Http\Resources\JsonApi\JsonApiResource;
  */
 class TenantUsageResource extends JsonApiResource
 {
-    public function __construct(TenantUsage $usage, private readonly ApiUsage $apiUsage)
+    public function __construct(TenantUsage $usage, private readonly int $requestsToday, private readonly int $requestsThisMonth)
     {
         parent::__construct($usage);
     }
@@ -28,7 +27,7 @@ class TenantUsageResource extends JsonApiResource
             'members' => max(0, $this->members),
             'workspaces' => max(0, $this->workspaces),
             'api_clients' => max(0, $this->api_clients),
-            'api_requests' => ['today' => $this->apiUsage->today(), 'this_month' => $this->apiUsage->thisMonth()],
+            'api_requests' => ['today' => $this->requestsToday, 'this_month' => $this->requestsThisMonth],
         ];
     }
 }

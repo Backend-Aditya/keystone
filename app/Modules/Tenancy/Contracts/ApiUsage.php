@@ -7,7 +7,7 @@ namespace App\Modules\Tenancy\Contracts;
  */
 interface ApiUsage
 {
-    public function today(): int;
+    public function today(?string $connection = null): int;
 
-    public function thisMonth(): int;
+    public function thisMonth(?string $connection = null): int;
 }

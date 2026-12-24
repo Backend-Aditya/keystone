@@ -9,6 +9,10 @@ CREATE ROLE keystone_app LOGIN PASSWORD 'keystone_app' NOSUPERUSER NOBYPASSRLS N
 -- Publishes events from the outbox. Migrations grant it the event tables and nothing else.
 CREATE ROLE keystone_relay LOGIN PASSWORD 'keystone_relay' NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE;
 
+-- Copies the whole server to the replica. Cannot run queries on tables.
+CREATE ROLE keystone_replication LOGIN REPLICATION PASSWORD 'keystone_replication' NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE;
+SELECT pg_create_physical_replication_slot('replica');
+
 CREATE DATABASE keystone OWNER keystone_owner;
 CREATE DATABASE keystone_test OWNER keystone_owner;
 

@@ -10,6 +10,7 @@ use App\Modules\Tenancy\Console\RelayEvents;
 use App\Modules\Tenancy\Console\ReplayDeadLetters;
 use App\Modules\Tenancy\Contracts\ApiUsage;
 use App\Modules\Tenancy\Contracts\OwnerSafeRemoval;
+use App\Modules\Tenancy\Contracts\ReportReads;
 use App\Modules\Tenancy\Contracts\TenantAccess;
 use App\Modules\Tenancy\Contracts\TenantCache;
 use App\Modules\Tenancy\Contracts\TenantContext;
@@ -27,6 +28,7 @@ use App\Modules\Tenancy\Services\CurrentTenantAccess;
 use App\Modules\Tenancy\Services\LockingOwnerSafeRemoval;
 use App\Modules\Tenancy\Services\PostgresTenantContext;
 use App\Modules\Tenancy\Services\RedisTenantCache;
+use App\Modules\Tenancy\Services\ReplicaReportReads;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\ServiceProvider;
 
@@ -43,6 +45,7 @@ class TenancyServiceProvider extends ServiceProvider
         $this->app->bind(TenantAccess::class, CurrentTenantAccess::class);
         $this->app->bind(OwnerSafeRemoval::class, LockingOwnerSafeRemoval::class);
         $this->app->bind(ApiUsage::class, StoredApiUsage::class);
+        $this->app->bind(ReportReads::class, ReplicaReportReads::class);
         $this->app->bind(TenantEvents::class, OutboxTenantEvents::class);
         // Holds no request state: it is filled once, while the application boots.
         $this->app->singleton(TenantEventHandlers::class);

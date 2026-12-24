@@ -16,6 +16,7 @@ use App\Modules\Tenancy\Contracts\TenantCache;
 use App\Modules\Tenancy\Contracts\TenantContext;
 use App\Modules\Tenancy\Contracts\TenantEventHandlers;
 use App\Modules\Tenancy\Contracts\TenantEvents;
+use App\Modules\Tenancy\Events\DisposableKafkaConsumer;
 use App\Modules\Tenancy\Events\OutboxTenantEvents;
 use App\Modules\Tenancy\Metering\StoredApiUsage;
 use App\Modules\Tenancy\Models\ApiClient;
@@ -31,6 +32,7 @@ use App\Modules\Tenancy\Services\RedisTenantCache;
 use App\Modules\Tenancy\Services\ReplicaReportReads;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\ServiceProvider;
+use RdKafka\KafkaConsumer;
 
 class TenancyServiceProvider extends ServiceProvider
 {
@@ -47,6 +49,7 @@ class TenancyServiceProvider extends ServiceProvider
         $this->app->bind(ApiUsage::class, StoredApiUsage::class);
         $this->app->bind(ReportReads::class, ReplicaReportReads::class);
         $this->app->bind(TenantEvents::class, OutboxTenantEvents::class);
+        $this->app->bind(KafkaConsumer::class, DisposableKafkaConsumer::class);
         // Holds no request state: it is filled once, while the application boots.
         $this->app->singleton(TenantEventHandlers::class);
     }

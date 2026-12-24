@@ -5,6 +5,7 @@ namespace App\Modules\Tenancy\Console;
 use App\Modules\Tenancy\Contracts\TenantEvent;
 use App\Modules\Tenancy\Contracts\TenantEventHandlers;
 use App\Modules\Tenancy\Events\IdempotentEventRunner;
+use App\Modules\Tenancy\Events\WeakCommitterFactory;
 use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
@@ -42,6 +43,7 @@ class ConsumeEvents extends Command
                 self::RETRY_AFTER_MILLISECONDS,
                 fn (Throwable $e): bool => ! $e instanceof InvalidArgumentException,
             )
+            ->withCommitterFactory(new WeakCommitterFactory)
             ->withDlq(config()->string('kafka.topics.dead_letters'))
             ->stopWhenEmpty((bool) $this->option('stop-when-empty'))
             ->build()

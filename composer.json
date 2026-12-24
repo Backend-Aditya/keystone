@@ -18,7 +18,10 @@
         "laravel/passport": "^13.14",
         "laravel/tinker": "^3.0",
         "laravel/wayfinder": "^0.1.14",
-        "mateusjunges/laravel-kafka": "^3.0"
+        "mateusjunges/laravel-kafka": "^3.0",
+        "open-telemetry/exporter-otlp": "^1.8",
+        "open-telemetry/opentelemetry-auto-laravel": "^1.12",
+        "open-telemetry/sdk": "^1.21"
     },
     "require-dev": {
         "fakerphp/faker": "^1.24",
@@ -39,7 +42,10 @@
             "App\\": "app/",
             "Database\\Factories\\": "database/factories/",
             "Database\\Seeders\\": "database/seeders/"
-        }
+        },
+        "files": [
+            "app/Telemetry/register.php"
+        ]
     },
     "autoload-dev": {
         "psr-4": {
@@ -114,7 +120,8 @@
         "sort-packages": true,
         "allow-plugins": {
             "pestphp/pest-plugin": true,
-            "php-http/discovery": true
+            "php-http/discovery": true,
+            "tbachert/spi": true
         }
     },
     "minimum-stability": "stable",

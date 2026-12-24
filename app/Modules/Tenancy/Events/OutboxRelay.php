@@ -2,9 +2,12 @@
 
 namespace App\Modules\Tenancy\Events;
 
+use App\Telemetry\Telemetry;
 use Illuminate\Database\Connection;
 use Illuminate\Support\Facades\DB;
 use Junges\Kafka\Facades\Kafka;
+use OpenTelemetry\API\Trace\SpanKind;
+use stdClass;
 use Throwable;
 
 /**
@@ -14,6 +17,8 @@ final class OutboxRelay
 {
     /** The advisory lock that keeps a second relay from breaking the order. */
     public const int LOCK = 7_301_001;
+
+    public function __construct(private readonly Telemetry $telemetry) {}
 
     /**
      * Publish the oldest unpublished events.
@@ -33,6 +38,19 @@ final class OutboxRelay
         });
 
         return $failure === null ? $published : throw $failure;
+    }
+
+    /**
+     * How long the oldest unpublished event has waited, in seconds. Zero when none waits.
+     */
+    public function oldestWaitingSeconds(): float
+    {
+        $seconds = $this->database()->table('outbox')
+            ->whereNull('published_at')
+            ->selectRaw('extract(epoch from now() - min(created_at)) as seconds')
+            ->value('seconds');
+
+        return max(0.0, (float) $seconds);
     }
 
     /**
@@ -61,17 +79,14 @@ final class OutboxRelay
             ->whereNull('published_at')
             ->orderBy('id')
             ->limit($limit)
-            ->get(['id', 'tenant_id', 'payload']);
+            ->get(['id', 'tenant_id', 'type', 'payload', 'trace_context']);
 
         $publishedIds = [];
         $failure = null;
 
         try {
             foreach ($events as $event) {
-                Kafka::publishSync(config()->string('kafka.topics.tenant_events'))
-                    ->withKey($event->tenant_id)
-                    ->withBody(json_decode($event->payload, true, flags: JSON_THROW_ON_ERROR))
-                    ->send();
+                $this->publishEvent($event);
                 $publishedIds[] = $event->id;
             }
         } catch (Throwable $e) {
@@ -81,6 +96,29 @@ final class OutboxRelay
         $this->database()->table('outbox')->whereIn('id', $publishedIds)->update(['published_at' => now()]);
 
         return [count($publishedIds), $failure];
+    }
+
+    private function publishEvent(stdClass $event): void
+    {
+        $topic = config()->string('kafka.topics.tenant_events');
+        $attributes = [
+            'messaging.system' => 'kafka',
+            'messaging.destination.name' => $topic,
+            'messaging.operation.type' => 'send',
+            'keystone.event.type' => $event->type,
+            'keystone.tenant.id' => $event->tenant_id,
+        ];
+
+        $this->telemetry->span("publish {$event->type}", function () use ($event, $topic): void {
+            // Without telemetry here, the consumers can still continue the trace of the request.
+            $traceParent = $this->telemetry->traceParent() ?? $event->trace_context;
+
+            Kafka::publishSync($topic)
+                ->withKey($event->tenant_id)
+                ->withHeaders($traceParent === null ? [] : ['traceparent' => $traceParent])
+                ->withBody(json_decode($event->payload, true, flags: JSON_THROW_ON_ERROR))
+                ->send();
+        }, $attributes, parent: $event->trace_context ?? '', kind: SpanKind::KIND_PRODUCER);
     }
 
     private function database(): Connection

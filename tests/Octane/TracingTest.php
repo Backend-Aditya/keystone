@@ -156,6 +156,38 @@ it('follows a queued job', function () {
         ->and(collect(receivedSpans())->where('traceId', $job['traceId'])->pluck('name')->implode(' '))->toContain('request');
 });
 
+it('shows a change and all four consumers in one trace', function () {
+    $workers = 'relay consumer-activity consumer-usage consumer-notifications consumer-audit';
+    // The same settings as the app's container, but a topic of its own.
+    $compose = Process::path(base_path())->timeout(90)->env([
+        'APP_DB_DATABASE' => config('database.connections.pgsql.database'),
+        'APP_EVENTS_TOPIC' => testTopic(),
+        'TELEMETRY_ENABLED' => 'true',
+        'OTEL_EXPORTER_OTLP_ENDPOINT' => 'http://app:4318',
+    ]);
+
+    try {
+        $compose->run("docker compose --profile app up -d --no-build --no-deps {$workers}")->throw();
+        Http::withToken($this->token)->withHeaders(['traceparent' => '00-'.str_repeat('a', 32).'-'.str_repeat('b', 16).'-01'])->acceptJson()
+            ->post(env('OCTANE_URL')."/api/v1/tenants/{$this->tenant->id}/workspaces", ['name' => 'Design', 'slug' => 'design'])->throw();
+
+        $names = retry(60, function (): array {
+            $names = collect(receivedSpans())->where('traceId', str_repeat('a', 32))->pluck('name')->countBy()->all();
+            throw_if(($names['process workspace.created'] ?? 0) < 4, 'Received '.json_encode($names));
+
+            return $names;
+        }, 1000);
+
+        expect($names)->toHaveKey('POST /api/v1/tenants/{tenant}/workspaces', 1)
+            ->toHaveKey('publish workspace.created', 1)
+            ->toHaveKey('process workspace.created', 4);
+    } finally {
+        $compose->run("docker compose --profile app rm --stop --force {$workers}");
+        DB::connection('pgsql_owner')->statement('truncate audit_entries');
+        DB::connection('pgsql_relay')->table('processed_events')->delete();
+    }
+});
+
 it('stays fast while the collector hangs', function () {
     $median = function (): float {
         $times = [];

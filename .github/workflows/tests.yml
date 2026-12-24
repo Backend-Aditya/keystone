@@ -59,7 +59,7 @@ jobs:
           OCTANE_MAX_EXECUTION_TIME: 3
           TELEMETRY_ENABLED: 'true'
           # The tests receive the telemetry inside the app's container.
-          OTEL_EXPORTER_OTLP_ENDPOINT: http://127.0.0.1:4318
+          OTEL_EXPORTER_OTLP_ENDPOINT: http://app:4318
 
       - name: Test the Image
         run: vendor/bin/pest tests/Octane

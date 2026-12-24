@@ -5,7 +5,7 @@
  * ("hang"), it accepts connections and leaves them open.
  */
 
-$server = stream_socket_server('tcp://127.0.0.1:4318') ?: exit(1);
+$server = stream_socket_server('tcp://0.0.0.0:4318') ?: exit(1);
 $open = [];
 
 while (true) {

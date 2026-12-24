@@ -14,6 +14,8 @@ x-app-environment: &app-environment
     DB_REPLICA_HOST: ${APP_REPLICA_HOST-postgres-replica}
     DB_REPLICA_PORT: 5432
     KAFKA_BROKERS: redpanda:9092
+    KAFKA_TENANT_EVENTS_TOPIC: ${APP_EVENTS_TOPIC:-keystone.tenant-events}
+    KAFKA_DEAD_LETTERS_TOPIC: ${APP_EVENTS_TOPIC:-keystone.tenant-events}.dlq
     REDIS_HOST: redis
     TENANT_CACHE_SECONDS: ${TENANT_CACHE_SECONDS:-60}
     OTEL_PHP_AUTOLOAD_ENABLED: ${TELEMETRY_ENABLED:-false}

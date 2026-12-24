@@ -272,3 +272,15 @@ function api(string $method, string $uri, ?string $token = null, array $data = [
 
     return tap($test->json($method, "/api/v1{$uri}", $data), OpenApiContract::assertDescribes(...));
 }
+
+/**
+ * Read the policy name, the available quota and the window from the RateLimit header.
+ *
+ * @return array{policy: string, available: int, window: int}
+ */
+function rateLimit(TestResponse $response): array
+{
+    expect(preg_match('/^"([a-z]+)";a=(\d+);w=(\d+)$/', (string) $response->headers->get('RateLimit'), $parts))->toBe(1);
+
+    return ['policy' => $parts[1], 'available' => (int) $parts[2], 'window' => (int) $parts[3]];
+}

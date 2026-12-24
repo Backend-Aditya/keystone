@@ -6,7 +6,6 @@ use Illuminate\Routing\Route as RegisteredRoute;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Redis;
 use Illuminate\Support\Facades\Route;
-use Illuminate\Testing\TestResponse;
 
 beforeEach(function () {
     $this->owner = User::factory()->create();
@@ -14,18 +13,6 @@ beforeEach(function () {
     $this->url = "/tenants/{$this->tenant->id}";
     $this->token = userToken($this->owner, ['tenants:read', 'tenants:write', 'workspaces:read', 'workspaces:write']);
 });
-
-/**
- * Read the policy name, the available quota and the window from the RateLimit header.
- *
- * @return array{policy: string, available: int, window: int}
- */
-function rateLimit(TestResponse $response): array
-{
-    expect(preg_match('/^"([a-z]+)";a=(\d+);w=(\d+)$/', (string) $response->headers->get('RateLimit'), $parts))->toBe(1);
-
-    return ['policy' => $parts[1], 'available' => (int) $parts[2], 'window' => (int) $parts[3]];
-}
 
 it('states the limit of the tenant\'s plan in every response', function () {
     $response = api('GET', $this->url, $this->token)->assertOk()->assertHeader('RateLimit-Policy', '"free";q=60;w=60');

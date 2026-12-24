@@ -7,6 +7,7 @@ use App\Modules\Tenancy\Console\ConsumeEvents;
 use App\Modules\Tenancy\Console\FlushApiUsage;
 use App\Modules\Tenancy\Console\PruneEvents;
 use App\Modules\Tenancy\Console\RelayEvents;
+use App\Modules\Tenancy\Console\ReplayDeadLetters;
 use App\Modules\Tenancy\Contracts\ApiUsage;
 use App\Modules\Tenancy\Contracts\OwnerSafeRemoval;
 use App\Modules\Tenancy\Contracts\TenantAccess;
@@ -51,7 +52,7 @@ class TenancyServiceProvider extends ServiceProvider
     {
         $this->loadMigrationsFrom(__DIR__.'/Database/Migrations');
 
-        $this->commands([RelayEvents::class, ConsumeEvents::class, PruneEvents::class, ChangeTenantPlan::class, FlushApiUsage::class]);
+        $this->commands([RelayEvents::class, ConsumeEvents::class, PruneEvents::class, ChangeTenantPlan::class, FlushApiUsage::class, ReplayDeadLetters::class]);
 
         Gate::policy(ApiClient::class, ApiClientPolicy::class);
         Gate::policy(Membership::class, MembershipPolicy::class);

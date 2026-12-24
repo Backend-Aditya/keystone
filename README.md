@@ -132,9 +132,18 @@ APP_DB_DATABASE=keystone_test OCTANE_WORKERS=1 OCTANE_MAX_REQUESTS=20 OCTANE_MAX
 OCTANE_URL=http://127.0.0.1:8090 vendor/bin/pest tests/Octane
 ```
 
-**The cache** holds each tenant's plan and workspace lists in Redis. A change clears them as soon as it is committed. If a read overlaps the change, the old value can come back, but for 60 seconds at most. Who has access is never cached. Without Redis, everything is read from the database.
+**The cache** holds each tenant's plan and the first pages of its workspace list in Redis. A change clears them as soon as it is committed. If a read overlaps the change, the old value can come back, but for 60 seconds at most. Who has access is never cached. Without Redis, everything is read from the database.
 
-**The replica** answers the activity feed, usage and audit log. It is usually well under a second behind. If it cannot be reached, the primary answers instead, after up to 2 seconds of waiting.
+**The replica** answers the activity feed, usage and audit log. It is usually well under a second behind. If it does not answer within about 2 seconds, the primary does, and the replica is left alone for 30 seconds.
+
+A replica that was stopped for long can no longer catch up, and `docker compose ps` shows it as unhealthy. Copy it again:
+
+```bash
+docker compose rm --stop --force postgres-replica
+docker volume rm keystone_replica-data
+docker compose exec -T postgres psql -U postgres -c "SELECT pg_drop_replication_slot('replica')" -c "SELECT pg_create_physical_replication_slot('replica')"
+docker compose up -d --wait
+```
 
 ### Results
 

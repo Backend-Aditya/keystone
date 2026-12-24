@@ -51,7 +51,12 @@ services:
             postgres:
                 condition: service_healthy
         healthcheck:
-            test: ['CMD', 'pg_isready', '-h', '127.0.0.1', '-d', 'keystone']
+            # It also answers when it no longer follows the primary, with data that gets older and older.
+            test:
+                [
+                    'CMD-SHELL',
+                    'psql -h 127.0.0.1 -U postgres -Atc "select status from pg_stat_wal_receiver" | grep -q streaming',
+                ]
             interval: 2s
             timeout: 3s
             retries: 30

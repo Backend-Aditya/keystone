@@ -47,6 +47,8 @@ jobs:
           # The container's user is not the runner's. These keys exist only for this run.
           chmod 0644 storage/oauth-*.key
           docker compose --profile app up -d --build --wait app
+          # The tests sign tokens with them, and Passport refuses keys that others can read.
+          chmod 0600 storage/oauth-*.key
         env:
           APP_DB_DATABASE: keystone_test
           OCTANE_WORKERS: 1

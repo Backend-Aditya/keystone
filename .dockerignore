@@ -29,3 +29,6 @@ resources/js/routes
 resources/js/wayfinder
 **/.env*
 **/*.key
+
+# Local databases, which Git ignores too.
+**/*.sqlite*

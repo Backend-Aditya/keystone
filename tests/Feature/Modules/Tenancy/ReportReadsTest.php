@@ -7,8 +7,10 @@ use App\Modules\Tenancy\Contracts\TenantEventType;
 use App\Modules\Tenancy\Models\Tenant;
 use Illuminate\Database\Connection;
 use Illuminate\Database\QueryException;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Exceptions;
+use Illuminate\Support\Str;
 use Laravel\Passport\Passport;
 
 beforeEach(function () {
@@ -31,6 +33,7 @@ afterEach(function () {
     }
 
     DB::connection('pgsql_owner')->statement('truncate audit_entries');
+    Cache::store('file')->forget('replica-is-down');
     DB::purge('pgsql_replica');
 });
 
@@ -111,6 +114,40 @@ it('uses the primary while the replica is unreachable, and reports it', function
     expect(microtime(true) - $startedAt)->toBeLessThan(3.0);
     Exceptions::assertReportedCount(1);
     Exceptions::assertReported(PDOException::class);
+});
+
+it('gives up quickly on a replica that accepts connections but never answers, and then leaves it alone', function () {
+    Exceptions::fake();
+    // The system accepts the connection, and nobody answers it. A frozen server looks the same.
+    $frozen = stream_socket_server('tcp://127.0.0.1:0');
+    config(['database.connections.pgsql_replica.port' => (int) Str::afterLast((string) stream_socket_get_name($frozen, false), ':')]);
+    $read = function (): float {
+        $startedAt = microtime(true);
+        api('GET', "/tenants/{$this->tenant->id}/activity", $this->token)->assertOk();
+
+        return microtime(true) - $startedAt;
+    };
+
+    expect($read())->toBeLessThan(3.5)
+        ->and($read())->toBeLessThan(1.5);
+    Exceptions::assertReportedCount(1);
+});
+
+it('keeps no connection to the replica, because one that froze would block the next request', function () {
+    readReport($this->tenant, fn (Connection $connection) => $connection->scalar('select 1'));
+
+    expect(DB::getConnections())->not->toHaveKey('pgsql_replica');
+});
+
+it('stops a slow report on the replica', function () {
+    Exceptions::fake();
+    $limits = [];
+
+    readReport($this->tenant, function (Connection $connection) use (&$limits) {
+        $limits[] = $connection->scalar('show statement_timeout');
+    });
+
+    expect($limits)->toBe(['5s']);
 });
 
 it('does not blame the replica for a mistake in the request', function () {

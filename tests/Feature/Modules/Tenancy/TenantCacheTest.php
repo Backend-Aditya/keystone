@@ -9,6 +9,7 @@ use App\Modules\Tenancy\Models\ApiClient;
 use App\Modules\Tenancy\Models\Membership;
 use App\Modules\Tenancy\Models\Tenant;
 use App\Modules\Workspaces\Models\Workspace;
+use Illuminate\Pagination\Cursor;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Redis;
@@ -57,6 +58,33 @@ it('reads the plan and a page of workspaces only once', function () {
     expect($next->json('data.0.id'))->not->toBe($first->json('data.0.id'))
         ->and(api('GET', "{$this->url}/workspaces", $this->token)->json('data'))->toHaveCount(2);
 });
+
+it('never lets one caller change the page of another', function (string $query, array $body) {
+    inTenant($this->tenant, fn () => Workspace::factory()->create(['name' => 'Design']));
+
+    // Not with api(), because openapi.yaml does not describe sparse fields.
+    startNewRequest();
+    $this->withToken($this->token)->json('GET', "/api/v1{$this->url}/workspaces{$query}", $body)
+        ->assertOk()
+        ->assertJsonMissingPath('data.0.attributes.name');
+
+    api('GET', "{$this->url}/workspaces", $this->token)
+        ->assertOk()
+        ->assertJsonPath('data.0.attributes.name', 'Design');
+})->with([
+    'in the query' => ['?fields[workspaces]=slug', []],
+    'in the body' => ['', ['fields' => ['workspaces' => 'slug']]],
+]);
+
+it('does not let callers fill the cache', function (string $query) {
+    $keys = fn () => count(Redis::connection('tenant_cache')->keys('*'));
+    api('GET', "{$this->url}/workspaces", $this->token)->assertOk();
+    $before = $keys();
+
+    api('GET', "{$this->url}/workspaces?{$query}", $this->token)->assertOk();
+
+    expect($keys())->toBe($before);
+})->with(['unknown=1', 'page[cursor]='.(new Cursor(['id' => '01900000-0000-7000-8000-000000000000']))->encode()]);
 
 it('shows every change to the workspaces at once', function () {
     $names = fn () => api('GET', "{$this->url}/workspaces", $this->token)->assertOk()->json('data.*.attributes.name');

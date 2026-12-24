@@ -30,8 +30,10 @@ class WorkspaceController extends Controller
             ->toResponse($request)
             ->getContent();
 
-        // Every member may see every workspace. The links in the page depend on the whole URL.
-        $json = $cache->remember('workspaces:'.hash('sha256', $request->fullUrl()), $read);
+        // Every member may see every workspace. Only plain first pages are remembered: any other input could change the
+        // answer, or fill the cache with pages that nobody asks for twice. The links in the page contain the URL.
+        $size = PageFromRequest::sizeOfPlainFirstPage($request);
+        $json = $size === null ? $read() : $cache->remember('workspaces:'.hash('sha256', "{$request->url()} {$size}"), $read);
 
         return JsonResponse::fromJsonString($json, headers: ['Content-Type' => 'application/vnd.api+json']);
     }

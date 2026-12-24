@@ -49,6 +49,24 @@ final class PageFromRequest
             ->appends(isset($page['size']) ? ['page[size]' => $size] : []);
     }
 
+    /**
+     * The size as the caller wrote it, or 'default', if the request asks for a first page and nothing else.
+     *
+     * Laravel also reads "fields" and "include" from the body of a GET request, so this looks at all input.
+     */
+    public static function sizeOfPlainFirstPage(Request $request): ?string
+    {
+        $page = $request->query('page', []);
+
+        if (array_diff(array_keys($request->all()), ['page']) !== [] || ! is_array($page) || array_diff(array_keys($page), ['size']) !== []) {
+            return null;
+        }
+
+        $size = $page['size'] ?? 'default';
+
+        return is_string($size) && preg_match('/^(default|[1-9]\d{0,2})$/D', $size) === 1 ? $size : null;
+    }
+
     private static function size(mixed $size): int
     {
         if ($size === null) {

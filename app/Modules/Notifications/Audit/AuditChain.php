@@ -4,7 +4,10 @@ namespace App\Modules\Notifications\Audit;
 
 use App\Modules\Notifications\Models\AuditEntry;
 use App\Modules\Tenancy\Contracts\TenantEvent;
+use Carbon\Exceptions\InvalidFormatException;
 use Illuminate\Support\Facades\DB;
+use JsonException;
+use TypeError;
 
 /**
  * The audit log of the active tenant. Each entry holds the hash of the one before it, so a change breaks the chain.
@@ -52,7 +55,7 @@ final class AuditChain
         foreach (AuditEntry::query()->lazyById(500, 'sequence') as $entry) {
             $isIntact = $entry->sequence === $length + 1
                 && $entry->previous_hash === $lastHash
-                && hash_equals(AuditHash::of($entry), $entry->hash);
+                && $this->hasValidHash($entry);
 
             if (! $isIntact) {
                 return new AuditVerification($length, $lastHash, $entry->sequence);
@@ -63,5 +66,15 @@ final class AuditChain
         }
 
         return new AuditVerification($length, $lastHash);
+    }
+
+    private function hasValidHash(AuditEntry $entry): bool
+    {
+        try {
+            return hash_equals(AuditHash::of($entry), $entry->hash);
+        } catch (TypeError|JsonException|InvalidFormatException) {
+            // The app never writes values that it cannot read back, so somebody changed this entry.
+            return false;
+        }
     }
 }

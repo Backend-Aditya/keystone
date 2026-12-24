@@ -4,6 +4,7 @@ use App\Models\User;
 use App\Modules\Tenancy\Contracts\ApiUsage;
 use App\Modules\Tenancy\Metering\RedisRequestMeter;
 use App\Modules\Tenancy\Models\Tenant;
+use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Redis;
 
@@ -81,6 +82,22 @@ it('splits days and months at midnight UTC', function () {
     $this->travelTo('2026-12-02 08:00:00 UTC');
 
     expect(storedUsage($this->tenant))->toBe(['today' => 0, 'this_month' => 1]);
+});
+
+it('saves the days it missed while the scheduler was down', function () {
+    foreach (['2026-12-04', '2026-12-05', '2026-12-06', '2026-12-10'] as $requests => $day) {
+        $this->travelTo("{$day} 12:00:00 UTC");
+        meterRequests($this->tenant, $requests + 1);
+    }
+
+    $this->artisan('usage:flush')->assertSuccessful();
+    $this->artisan('usage:flush')->assertSuccessful();
+
+    expect(inTenant($this->tenant, fn () => DB::table('api_usage')->orderBy('day')->pluck('requests', 'day')->all()))
+        ->toBe(['2026-12-04' => 1, '2026-12-05' => 2, '2026-12-06' => 3, '2026-12-10' => 4])
+        // A finished day is saved for good, so later flushes need not repeat it.
+        ->and(app(RedisRequestMeter::class)->totals(CarbonImmutable::parse('2026-12-04')))->toBe([])
+        ->and(Redis::connection('limits')->ttl('api-usage:2026-12-10'))->toBeGreaterThan(7 * 86_400);
 });
 
 it('keeps the stored count when Redis lost its data', function () {

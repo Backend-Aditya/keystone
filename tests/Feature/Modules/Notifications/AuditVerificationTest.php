@@ -59,6 +59,10 @@ it('finds the first entry that was tampered with', function (int $brokenAt, arra
     'changed data' => [2, ["update audit_entries set data = '{\"name\":\"x\"}' where sequence = 2"]],
     'changed actor' => [2, ["update audit_entries set actor_id = '7' where sequence = 2"]],
     'changed time' => [2, ["update audit_entries set occurred_at = occurred_at + interval '1 microsecond' where sequence = 2"]],
+    'data that is not an object' => [2, ["update audit_entries set data = 'null' where sequence = 2"]],
+    'data that is text' => [2, ["update audit_entries set data = '\"x\"' where sequence = 2"]],
+    'data with a number too large for PHP' => [2, ["update audit_entries set data = '{\"n\": 1e999}' where sequence = 2"]],
+    'time without end' => [2, ["update audit_entries set occurred_at = 'infinity' where sequence = 2"]],
     'unknown event name' => [2, ["update audit_entries set event = 'x' where sequence = 2"]],
     'removed entry' => [3, ['delete from audit_entries where sequence = 2']],
     'removed first entry' => [2, ['delete from audit_entries where sequence = 1']],
@@ -118,6 +122,12 @@ it('rejects entries written with another key', function () {
     $this->artisan('audit:verify', ['tenant' => $this->tenants[0]])
         ->expectsOutputToContain('broken at entry 1')
         ->assertFailed();
+});
+
+it('does not mistake a missing key for a changed log', function () {
+    config(['app.audit_key' => '']);
+
+    expect(fn () => $this->artisan('audit:verify')->run())->toThrow(RuntimeException::class, 'AUDIT_KEY');
 });
 
 it('lets the relay role see which tenants have a log, and nothing else of it', function () {

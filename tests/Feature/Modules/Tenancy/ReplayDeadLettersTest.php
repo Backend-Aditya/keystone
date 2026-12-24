@@ -66,6 +66,17 @@ it('gives a failed event to the consumer that missed it, and to no other', funct
     $this->artisan('events:replay-dead-letters')->expectsOutputToContain('Replayed 0 events')->assertSuccessful();
 });
 
+it('replays an event once although several consumers rejected it', function () {
+    foreach (['bad', 'bad', 'other', 'bad', 'bad'] as $name) {
+        publishTo($this->deadLetters, ['name' => $name]);
+    }
+
+    $this->artisan('events:replay-dead-letters')->expectsOutputToContain('Replayed 2 events')->assertSuccessful();
+    $this->artisan('events:replay-dead-letters')->expectsOutputToContain('Replayed 0 events')->assertSuccessful();
+
+    expect(array_column(array_column(kafkaMessages($this->topic), 'body'), 'name'))->toBe(['bad', 'other']);
+});
+
 it('ends although every replayed event fails again at once', function () {
     foreach (range(1, 3) as $number) {
         publishTo($this->deadLetters, ['number' => $number]);

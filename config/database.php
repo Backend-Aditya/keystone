@@ -211,8 +211,8 @@ return [
             'password' => env('REDIS_PASSWORD'),
             'port' => env('REDIS_PORT', '6379'),
             'database' => env('REDIS_LIMITS_DB', '2'),
-            'timeout' => 0.5,
-            'read_timeout' => 0.5,
+            'timeout' => (float) env('REDIS_LIMITS_TIMEOUT', 0.5),
+            'read_timeout' => (float) env('REDIS_LIMITS_TIMEOUT', 0.5),
             'max_retries' => 0,
         ],
 

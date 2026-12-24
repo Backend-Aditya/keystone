@@ -15,15 +15,22 @@ use Illuminate\Support\Facades\DB;
 class FlushApiUsage extends Command
 {
     /**
-     * Execute the console command. Yesterday is included for the requests made just before midnight.
+     * Execute the console command. Earlier days are included in case the scheduler was down.
      */
     public function handle(RedisRequestMeter $meter, TenantContext $context): int
     {
         $today = CarbonImmutable::now('UTC');
 
-        foreach ([$today->subDay(), $today] as $day) {
+        foreach (range(RedisRequestMeter::KEEP_DAYS, 0) as $daysAgo) {
+            $day = $today->subDays($daysAgo);
+
             foreach ($meter->totals($day) as $tenantId => $requests) {
                 $context->run($tenantId, fn () => $this->save($tenantId, $day, $requests));
+            }
+
+            // Yesterday may still get a request that began just before midnight.
+            if ($daysAgo > 1) {
+                $meter->forget($day);
             }
         }
 

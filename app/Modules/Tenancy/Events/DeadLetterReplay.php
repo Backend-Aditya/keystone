@@ -20,14 +20,14 @@ final class DeadLetterReplay
     /**
      * Replay the events that are in the dead letter topic now. One that fails again meanwhile waits for the next replay.
      *
-     * @return int the number of events sent
+     * @return int the number of different events sent
      */
     public function run(): int
     {
         $topic = config()->string('kafka.topics.dead_letters');
         $consumer = new KafkaConsumer($this->configuration());
         [$start, $end] = $this->unread($consumer, $topic);
-        $replayed = 0;
+        $replayed = [];
 
         $consumer->assign($start);
 
@@ -39,10 +39,16 @@ final class DeadLetterReplay
             }
 
             if ($message->offset < ($end[$message->partition] ?? 0)) {
-                $this->publish($message);
-                // Only now may the event count as replayed. A crash before this line repeats it.
+                // Every consumer that rejected an event left a copy, but all consumers will get what is sent here.
+                $event = hash('sha256', serialize([$message->key, $message->payload]));
+
+                if (! isset($replayed[$event])) {
+                    $this->publish($message);
+                    $replayed[$event] = true;
+                }
+
+                // Only now may the message count as replayed. A crash before this line repeats it.
                 $consumer->commit($message);
-                $replayed++;
             }
 
             if ($message->offset + 1 >= ($end[$message->partition] ?? 0)) {
@@ -50,7 +56,7 @@ final class DeadLetterReplay
             }
         }
 
-        return $replayed;
+        return count($replayed);
     }
 
     private function publish(Message $message): void

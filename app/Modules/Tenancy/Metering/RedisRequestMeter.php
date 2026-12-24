@@ -11,7 +11,8 @@ use Illuminate\Support\Facades\Redis;
  */
 final class RedisRequestMeter
 {
-    private const int KEEP_SECONDS = 3 * 86_400;
+    /** How long the scheduler may be down before counts are lost. */
+    public const int KEEP_DAYS = 8;
 
     public function count(string $tenantId): void
     {
@@ -19,7 +20,7 @@ final class RedisRequestMeter
 
         // The first request of a tenant on a day sets the expiry. Repeating it for other tenants is harmless.
         if ((int) $this->redis()->command('hIncrBy', [$key, $tenantId, 1]) === 1) {
-            $this->redis()->command('expire', [$key, self::KEEP_SECONDS]);
+            $this->redis()->command('expire', [$key, self::KEEP_DAYS * 86_400]);
         }
     }
 
@@ -29,6 +30,11 @@ final class RedisRequestMeter
     public function totals(CarbonImmutable $day): array
     {
         return array_map(intval(...), $this->redis()->command('hGetAll', [$this->key($day)]));
+    }
+
+    public function forget(CarbonImmutable $day): void
+    {
+        $this->redis()->command('del', [$this->key($day)]);
     }
 
     private function key(CarbonImmutable $day): string

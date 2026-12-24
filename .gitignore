@@ -45,3 +45,4 @@ yarn-error.log
 /opencode.json
 /opencode.jsonc
 /keystone-build-plan.md
+/tests/load/tenants.json

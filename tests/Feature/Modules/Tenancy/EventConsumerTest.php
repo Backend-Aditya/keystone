@@ -16,7 +16,7 @@ use Junges\Kafka\Facades\Kafka;
 
 beforeEach(function () {
     config([
-        'kafka.topics.tenant_events' => $this->topic = 'test.'.Str::uuid(),
+        'kafka.topics.tenant_events' => $this->topic = testTopic(),
         'kafka.topics.dead_letters' => $this->deadLetters = "{$this->topic}.dlq",
     ]);
     $this->user = User::factory()->create();

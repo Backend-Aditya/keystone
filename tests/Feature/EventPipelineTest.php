@@ -7,7 +7,6 @@ use App\Modules\Notifications\Models\AuditEntry;
 use App\Modules\Tenancy\Models\Tenant;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
-use Illuminate\Support\Str;
 use Junges\Kafka\Events\MessageConsumed;
 use Junges\Kafka\Exceptions\ConsumerException;
 use Laravel\Passport\Passport;
@@ -15,7 +14,7 @@ use Laravel\Passport\Passport;
 beforeEach(function () {
     // The relay sees only committed rows. Leave the test's transaction, and clean up by hand.
     DB::commit();
-    $topic = 'test.'.Str::uuid();
+    $topic = testTopic();
     config(['kafka.topics.tenant_events' => $topic, 'kafka.topics.dead_letters' => "{$topic}.dlq"]);
     $this->topic = $topic;
     $this->owner = User::factory()->create();

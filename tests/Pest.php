@@ -22,6 +22,7 @@ use Laravel\Passport\ClientRepository;
 use RdKafka\Conf;
 use RdKafka\KafkaConsumer;
 use RdKafka\TopicPartition;
+use Symfony\Component\Process\Process;
 use Tests\OpenApiContract;
 use Tests\RefreshTenantDatabase;
 use Tests\TestCase;
@@ -115,6 +116,27 @@ function deliver(string $consumer, TenantEvent ...$events): void
     foreach ($events as $event) {
         app(IdempotentEventRunner::class)->run($consumer, $event);
     }
+}
+
+/**
+ * Name a Kafka topic for one test. It and its dead letter topic are deleted when the test run ends, because the local
+ * broker has room for only a few hundred.
+ */
+function testTopic(): string
+{
+    static $topics = [];
+
+    if ($topics === []) {
+        register_shutdown_function(function () use (&$topics) {
+            // The PHP extension cannot delete topics. Those that were never created are only reported.
+            (new Process(['docker', 'compose', 'exec', '-T', 'redpanda', 'rpk', 'topic', 'delete', ...$topics], dirname(__DIR__)))->run();
+        });
+    }
+
+    $topic = 'test.'.Str::uuid();
+    array_push($topics, $topic, "{$topic}.dlq");
+
+    return $topic;
 }
 
 /**

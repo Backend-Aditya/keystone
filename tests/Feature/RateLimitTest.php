@@ -109,7 +109,8 @@ it('limits every route that needs a token', function () {
 
 it('keeps working without limits while Redis is down', function () {
     Exceptions::fake();
-    config(['database.redis.limits.port' => 1]);
+    // The timeouts of production. Tests wait longer by default.
+    config(['database.redis.limits' => ['port' => 1, 'timeout' => 0.5, 'read_timeout' => 0.5] + config('database.redis.limits')]);
     Redis::purge('limits');
     $startedAt = microtime(true);
 

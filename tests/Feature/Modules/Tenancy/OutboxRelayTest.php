@@ -11,7 +11,7 @@ use Illuminate\Support\Str;
 beforeEach(function () {
     // The relay has its own connection, which sees only committed rows. Leave the test's transaction, and clean up by hand.
     DB::commit();
-    config(['kafka.topics.tenant_events' => $this->topic = 'test.'.Str::uuid()]);
+    config(['kafka.topics.tenant_events' => $this->topic = testTopic()]);
     $this->tenantId = (string) Str::uuid();
     $this->user = new User;
     $this->user->id = 1;

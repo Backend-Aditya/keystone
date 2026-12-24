@@ -151,11 +151,11 @@ Reads of tenants, workspaces and activity over 50 tenants, from 16 clients that 
 
 | Mode                      | Requests per second | Median time | 95th percentile |
 | ------------------------- | ------------------- | ----------- | --------------- |
-| Without Octane            | 190                 | 80 ms       | 114 ms          |
-| Octane, without the cache | 325                 | 44 ms       | 82 ms           |
-| Octane, with the cache    | 417                 | 36 ms       | 54 ms           |
+| Without Octane            | 235                 | 65 ms       | 89 ms           |
+| Octane, without the cache | 361                 | 42 ms       | 62 ms           |
+| Octane, with the cache    | 413                 | 35 ms       | 57 ms           |
 
-None of the 52,975 requests failed. The load generator, the app and all databases shared one laptop (Intel i5-12500H, Docker Desktop on Windows), so compare the rows with each other and not with a real server.
+None of the 60,297 requests failed. The load generator, the app and all databases shared one laptop (Intel i5-12500H, Docker Desktop on Windows), so compare the rows with each other and not with a real server.
 
 To repeat it, create a `keystone_load` database with the same grants as in `docker/postgres/init.sql`, then:
 

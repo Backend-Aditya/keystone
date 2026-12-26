@@ -21,8 +21,10 @@ variable "region" {
   default = "ap-south-1"
 }
 
+# Never runs: the services start with 0 tasks, and each release brings its own image. See infra/deploy.sh.
 variable "image" {
-  type = string
+  type    = string
+  default = "keystone@sha256:0000000000000000000000000000000000000000000000000000000000000000"
 }
 
 variable "alarm_email" {

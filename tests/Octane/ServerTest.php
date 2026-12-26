@@ -41,7 +41,7 @@ afterEach(function () {
         DB::table($table)->delete();
     }
 
-    DB::connection('pgsql_owner')->table('outbox')->delete();
+    DB::connection('pgsql_relay')->table('outbox')->delete();
 });
 
 function server(Tenant $tenant, string $uri = '/workspaces'): string
@@ -59,7 +59,7 @@ function readWorkspaces(Tenant $tenant): Response
  */
 function workerRestarts(): int
 {
-    $metrics = Process::path(base_path())->run('docker compose --profile app exec -T app curl -s http://localhost:2019/metrics')->throw()->output();
+    $metrics = Process::path(base_path())->run('docker compose --profile app exec -T app curl -s http://localhost:9100/metrics')->throw()->output();
 
     expect($metrics)->toContain('frankenphp_total_workers');
 
@@ -137,4 +137,33 @@ it('gives the next user their own data after a request that took too long', func
         ->and(readWorkspaces($acme)->json('data.*.attributes.name'))->toBe(['Acme workspace'])
         // The server itself kept running.
         ->and(workerRestarts())->toBeGreaterThanOrEqual($restarts);
+});
+
+it('measures the API apart from health checks, and only on the port for monitoring', function () {
+    $count = function (string $server): int {
+        $metrics = Process::path(base_path())->run('docker compose --profile app exec -T app curl -s http://localhost:9100/metrics')->throw()->output();
+        preg_match_all('/^caddy_http_request_duration_seconds_count\{[^}]*server="'.$server.'"[^}]*\} (\d+)/m', $metrics, $matches);
+
+        return (int) max([0, ...$matches[1]]);
+    };
+    readWorkspaces($this->tenants[0]);
+    $before = $count('api');
+
+    Process::path(base_path())->run('docker compose --profile app exec -T app curl -fsS http://localhost:9100/up')->throw();
+
+    expect($before)->toBeGreaterThan(0)
+        ->and($count('api'))->toBe($before);
+
+    readWorkspaces($this->tenants[0]);
+
+    expect($count('api'))->toBeGreaterThan($before)
+        ->and(Http::get(env('OCTANE_URL').'/metrics')->status())->toBe(404);
+});
+
+it('knows only the database password it needs', function () {
+    $environment = Process::path(base_path())->run('docker compose --profile app exec -T app printenv')->throw()->output();
+
+    expect($environment)->toMatch('/^DB_PASSWORD=.+$/m')
+        ->toMatch('/^DB_OWNER_PASSWORD=$/m')
+        ->toMatch('/^DB_RELAY_PASSWORD=$/m');
 });

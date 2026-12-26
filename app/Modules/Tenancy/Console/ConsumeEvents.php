@@ -6,6 +6,8 @@ use App\Modules\Tenancy\Contracts\TenantEvent;
 use App\Modules\Tenancy\Contracts\TenantEventHandlers;
 use App\Modules\Tenancy\Events\IdempotentEventRunner;
 use App\Modules\Tenancy\Events\WeakCommitterFactory;
+use App\Telemetry\PeriodicFlush;
+use App\Telemetry\Telemetry;
 use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
@@ -14,6 +16,7 @@ use InvalidArgumentException;
 use Junges\Kafka\Contracts\ConsumerMessage;
 use Junges\Kafka\Exceptions\ConsumerException;
 use Junges\Kafka\Facades\Kafka;
+use OpenTelemetry\API\Trace\SpanKind;
 use Throwable;
 
 #[Signature('events:consume {consumer : The name of a registered consumer} {--stop-when-empty : Stop once every event is consumed}')]
@@ -25,7 +28,7 @@ class ConsumeEvents extends Command
     /**
      * Execute the console command.
      */
-    public function handle(TenantEventHandlers $handlers, IdempotentEventRunner $runner): int
+    public function handle(TenantEventHandlers $handlers, IdempotentEventRunner $runner, Telemetry $telemetry): int
     {
         $consumer = $this->argument('consumer');
 
@@ -36,8 +39,9 @@ class ConsumeEvents extends Command
         }
 
         // An offset is committed only after its message was handled or reached the dead letter topic.
-        Kafka::consumer([config()->string('kafka.topics.tenant_events')], "keystone.{$consumer}")
-            ->withHandler(fn (ConsumerMessage $message) => $this->apply($message, $consumer, $runner))
+        $telemetry->untraced(fn () => Kafka::consumer([config()->string('kafka.topics.tenant_events')], "keystone.{$consumer}")
+            ->beforeConsuming(new PeriodicFlush($telemetry))
+            ->withHandler(fn (ConsumerMessage $message) => $telemetry->span(...$this->describe($message, $consumer), callback: fn () => $this->apply($message, $consumer, $runner)))
             ->retryFailedMessages(
                 count(self::RETRY_AFTER_MILLISECONDS),
                 self::RETRY_AFTER_MILLISECONDS,
@@ -47,9 +51,35 @@ class ConsumeEvents extends Command
             ->withDlq(config()->string('kafka.topics.dead_letters'))
             ->stopWhenEmpty((bool) $this->option('stop-when-empty'))
             ->build()
-            ->consume();
+            ->consume());
 
         return self::SUCCESS;
+    }
+
+    /**
+     * @return array{name: string, attributes: array<non-empty-string, string>, parent: string, kind: SpanKind::KIND_CONSUMER}
+     */
+    private function describe(ConsumerMessage $message, string $consumer): array
+    {
+        // Unchecked: an invalid message is traced too.
+        $type = data_get($message->getBody(), 'type');
+        $type = is_string($type) ? $type : 'unknown';
+        $tenantId = data_get($message->getBody(), 'tenant_id');
+        $traceParent = $message->getHeaders()['traceparent'] ?? '';
+
+        return [
+            'name' => "process {$type}",
+            'attributes' => [
+                'messaging.system' => 'kafka',
+                'messaging.destination.name' => (string) $message->getTopicName(),
+                'messaging.operation.type' => 'process',
+                'messaging.consumer.group.name' => "keystone.{$consumer}",
+                'keystone.event.type' => $type,
+                'keystone.tenant.id' => is_string($tenantId) ? $tenantId : 'unknown',
+            ],
+            'parent' => is_string($traceParent) ? $traceParent : '',
+            'kind' => SpanKind::KIND_CONSUMER,
+        ];
     }
 
     /**

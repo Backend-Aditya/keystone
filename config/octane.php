@@ -1,5 +1,6 @@
 <?php
 
+use App\Listeners\FlushTelemetry;
 use App\Listeners\ReportEveryPhpError;
 use Laravel\Octane\Contracts\OperationTerminated;
 use Laravel\Octane\Events\OperationReleased;
@@ -85,6 +86,7 @@ return [
         ],
 
         RequestTerminated::class => [
+            FlushTelemetry::class,
             // FlushUploadedFiles::class,
         ],
 
@@ -264,14 +266,35 @@ return [
     | Caddy
     |--------------------------------------------------------------------------
     |
-    | FrankenPHP runs inside Caddy. The metrics, such as how often workers were
-    | replaced, are on the admin port, which only the container itself reaches.
+    | FrankenPHP runs inside Caddy. Metrics and health checks have a port of
+    | their own, so that they do not count as requests to the API.
     |
     */
 
     'caddy' => [
         'env' => [
-            'CADDY_GLOBAL_OPTIONS' => "auto_https disable_redirects\nmetrics",
+            'CADDY_GLOBAL_OPTIONS' => <<<'CADDY'
+                auto_https disable_redirects
+                metrics
+                servers :8000 {
+                    name api
+                }
+                CADDY,
+            // A second port, for monitoring only. Do not publish it.
+            'CADDY_EXTRA_CONFIG' => str_replace('{public}', public_path(), <<<'CADDY'
+                :9100 {
+                    handle /metrics {
+                        metrics
+                    }
+                    handle /up {
+                        root * {public}
+                        php_server {
+                            index frankenphp-worker.php
+                            try_files frankenphp-worker.php
+                        }
+                    }
+                }
+                CADDY),
         ],
     ],
 

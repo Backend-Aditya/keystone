@@ -1,5 +1,46 @@
 name: keystone
 
+x-app-environment: &app-environment
+    APP_ENV: production
+    APP_DEBUG: 'false'
+    APP_URL: http://127.0.0.1:${APP_PORT:-8090}
+    LOG_CHANNEL: stderr
+    DB_DATABASE: ${APP_DB_DATABASE:-keystone}
+    DB_HOST: pgbouncer
+    # Only migrations use the owner, and only some workers the relay. The others do not get their passwords from .env.
+    DB_OWNER_PASSWORD: ''
+    DB_RELAY_PASSWORD: ''
+    DB_RELAY_HOST: postgres
+    DB_REPLICA_HOST: ${APP_REPLICA_HOST-postgres-replica}
+    DB_REPLICA_PORT: 5432
+    KAFKA_BROKERS: redpanda:9092
+    KAFKA_TENANT_EVENTS_TOPIC: ${APP_EVENTS_TOPIC:-keystone.tenant-events}
+    KAFKA_DEAD_LETTERS_TOPIC: ${APP_EVENTS_TOPIC:-keystone.tenant-events}.dlq
+    REDIS_HOST: redis
+    TENANT_CACHE_SECONDS: ${TENANT_CACHE_SECONDS:-60}
+    OTEL_PHP_AUTOLOAD_ENABLED: ${TELEMETRY_ENABLED:-false}
+    OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-http://monitoring:4318}
+
+x-app: &app
+    image: ${APP_IMAGE:-keystone-app}
+    profiles: ['app']
+    env_file: .env
+    restart: unless-stopped
+    depends_on:
+        pgbouncer:
+            condition: service_healthy
+        redis:
+            condition: service_healthy
+        redpanda:
+            condition: service_healthy
+
+x-worker: &worker
+    <<: *app
+    # The image's check asks the web server, which a worker does not run. Docker restarts a worker that ends, and
+    # alerts watch one that is stuck.
+    healthcheck:
+        disable: true
+
 services:
     postgres:
         image: postgres:17-alpine
@@ -120,26 +161,12 @@ services:
             timeout: 3s
             retries: 30
 
-    # The app as it runs in production. Start it with: docker compose --profile app up -d --build --wait
+    # The app as it runs in production. Start it, with its workers, with: docker compose --profile app up -d --build --wait
     app:
+        <<: *app
         build: .
-        image: keystone-app
-        profiles: ['app']
-        env_file: .env
         environment:
-            APP_ENV: production
-            APP_DEBUG: 'false'
-            APP_URL: http://127.0.0.1:${APP_PORT:-8090}
-            LOG_CHANNEL: stderr
-            DB_DATABASE: ${APP_DB_DATABASE:-keystone}
-            DB_HOST: pgbouncer
-            DB_OWNER_HOST: postgres
-            DB_RELAY_HOST: postgres
-            DB_REPLICA_HOST: ${APP_REPLICA_HOST-postgres-replica}
-            DB_REPLICA_PORT: 5432
-            KAFKA_BROKERS: redpanda:9092
-            REDIS_HOST: redis
-            TENANT_CACHE_SECONDS: ${TENANT_CACHE_SECONDS:-60}
+            <<: *app-environment
             OCTANE_WORKERS: ${OCTANE_WORKERS:-8}
             OCTANE_MAX_REQUESTS: ${OCTANE_MAX_REQUESTS:-500}
             OCTANE_MAX_EXECUTION_TIME: ${OCTANE_MAX_EXECUTION_TIME:-30}
@@ -148,14 +175,74 @@ services:
         volumes:
             - ./storage/oauth-private.key:/run/secrets/oauth-private.key:ro
             - ./storage/oauth-public.key:/run/secrets/oauth-public.key:ro
-        depends_on:
-            pgbouncer:
-                condition: service_healthy
-            redis:
-                condition: service_healthy
+
+    relay:
+        <<: *worker
+        command: ['events:relay']
+        environment:
+            <<: *app-environment
+            DB_RELAY_PASSWORD: ${DB_RELAY_PASSWORD:-keystone_relay}
+            OTEL_SERVICE_NAME: keystone-relay
+            OTEL_METRICS_EXPORTER: keystone
+
+    consumer-activity:
+        <<: *worker
+        command: ['events:consume', 'activity']
+        environment:
+            <<: *app-environment
+            OTEL_SERVICE_NAME: keystone-consumer-activity
+
+    consumer-usage:
+        <<: *worker
+        command: ['events:consume', 'usage']
+        environment:
+            <<: *app-environment
+            OTEL_SERVICE_NAME: keystone-consumer-usage
+
+    consumer-notifications:
+        <<: *worker
+        command: ['events:consume', 'notifications']
+        environment:
+            <<: *app-environment
+            OTEL_SERVICE_NAME: keystone-consumer-notifications
+
+    consumer-audit:
+        <<: *worker
+        command: ['events:consume', 'audit']
+        environment:
+            <<: *app-environment
+            OTEL_SERVICE_NAME: keystone-consumer-audit
+
+    scheduler:
+        <<: *worker
+        command: ['schedule:work']
+        environment:
+            <<: *app-environment
+            # Prunes and verifies events for every tenant.
+            DB_RELAY_PASSWORD: ${DB_RELAY_PASSWORD:-keystone_relay}
+            OTEL_SERVICE_NAME: keystone-scheduler
+
+    # Grafana, Tempo, Loki and Prometheus. Start it with: docker compose --profile monitoring up -d --wait
+    monitoring:
+        image: grafana/otel-lgtm:0.44.0
+        profiles: ['monitoring']
+        mem_limit: 1536m
+        environment:
+            # The objectives look back 30 days.
+            PROMETHEUS_EXTRA_ARGS: --storage.tsdb.retention.time=31d
+            GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /otel-lgtm/keystone-dashboard.json
+        ports:
+            - '127.0.0.1:${GRAFANA_PORT:-3000}:3000'
+        volumes:
+            - monitoring-data:/data
+            - ./docker/monitoring/prometheus.yaml:/otel-lgtm/prometheus.yaml:ro
+            - ./docker/monitoring/rules.yaml:/otel-lgtm/rules.yaml:ro
+            - ./docker/monitoring/dashboard.json:/otel-lgtm/keystone-dashboard.json:ro
+            - ./docker/monitoring/dashboards.yaml:/otel-lgtm/grafana/conf/provisioning/dashboards/keystone.yaml:ro
 
 volumes:
     postgres-data:
     replica-data:
     redpanda-data:
     redis-data:
+    monitoring-data:

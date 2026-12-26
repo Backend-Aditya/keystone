@@ -38,24 +38,29 @@ export const options = {
 };
 
 export default function () {
+    read(__ENV.BASE_URL);
+}
+
+export function read(baseUrl, tags = {}) {
     const tenant = tenants[Math.floor(Math.random() * tenants.length)];
     const path = paths[Math.floor(Math.random() * paths.length)];
-    const response = http.get(
-        `${__ENV.BASE_URL}/api/v1/tenants/${tenant.id}${path}`,
-        {
-            headers: {
-                Authorization: `Bearer ${tenant.token}`,
-                Accept: 'application/vnd.api+json',
-            },
-            tags: { name: path || '/' },
+    const response = http.get(`${baseUrl}/api/v1/tenants/${tenant.id}${path}`, {
+        headers: {
+            Authorization: `Bearer ${tenant.token}`,
+            Accept: 'application/vnd.api+json',
         },
-    );
-
-    check(response, {
-        'answers the right tenant': (r) =>
-            r.status === 200 &&
-            (path !== '' || r.json('data.id') === tenant.id),
+        tags: { name: path || '/', ...tags },
     });
+
+    check(
+        response,
+        {
+            'answers the right tenant': (r) =>
+                r.status === 200 &&
+                (path !== '' || r.json('data.id') === tenant.id),
+        },
+        tags,
+    );
 }
 
 export function handleSummary({ metrics }) {

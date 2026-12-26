@@ -19,6 +19,15 @@ use Illuminate\Support\Once;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use Laravel\Passport\ClientRepository;
+use OpenTelemetry\API\Instrumentation\Configurator;
+use OpenTelemetry\API\Trace\Propagation\TraceContextPropagator;
+use OpenTelemetry\SDK\Metrics\MeterProvider;
+use OpenTelemetry\SDK\Metrics\MetricExporter\InMemoryExporter as InMemoryMetricExporter;
+use OpenTelemetry\SDK\Metrics\MetricReader\ExportingReader;
+use OpenTelemetry\SDK\Trace\SpanDataInterface;
+use OpenTelemetry\SDK\Trace\SpanExporter\InMemoryExporter;
+use OpenTelemetry\SDK\Trace\SpanProcessor\SimpleSpanProcessor;
+use OpenTelemetry\SDK\Trace\TracerProvider;
 use RdKafka\Conf;
 use RdKafka\KafkaConsumer;
 use RdKafka\TopicPartition;
@@ -142,7 +151,7 @@ function testTopic(): string
 /**
  * Read a whole Kafka topic from the start, in order within each partition.
  *
- * @return list<array{key: string|null, body: mixed}>
+ * @return list<array{key: string|null, body: mixed, headers: array<string, string>}>
  */
 function kafkaMessages(string $topic): array
 {
@@ -169,7 +178,7 @@ function kafkaMessages(string $topic): array
         $message = $consumer->consume(1000);
 
         match ($message->err) {
-            RD_KAFKA_RESP_ERR_NO_ERROR => $messages[] = ['key' => $message->key, 'body' => json_decode($message->payload, true)],
+            RD_KAFKA_RESP_ERR_NO_ERROR => $messages[] = ['key' => $message->key, 'body' => json_decode($message->payload, true), 'headers' => $message->headers ?? []],
             RD_KAFKA_RESP_ERR__PARTITION_EOF => $unfinished--,
             default => $deadline->isFuture() || throw new RuntimeException("Could not read {$topic}: {$message->errstr()}"),
         };
@@ -283,4 +292,49 @@ function rateLimit(TestResponse $response): array
     expect(preg_match('/^"([a-z]+)";a=(\d+);w=(\d+)$/', (string) $response->headers->get('RateLimit'), $parts))->toBe(1);
 
     return ['policy' => $parts[1], 'available' => (int) $parts[2], 'window' => (int) $parts[3]];
+}
+
+/**
+ * Turn metrics on for the rest of the test, and return a function that reads the last value of each.
+ *
+ * @return Closure(): array<string, float|int>
+ */
+function recordGauges(): Closure
+{
+    $exporter = new InMemoryMetricExporter;
+    $reader = new ExportingReader($exporter);
+    $scope = Configurator::create()
+        ->withMeterProvider(MeterProvider::builder()->addReader($reader)->build())
+        ->activate();
+    test()->beforeApplicationDestroyed(fn () => $scope->detach());
+
+    return function () use ($exporter, $reader): array {
+        $reader->collect();
+        $values = [];
+
+        foreach ($exporter->collect(reset: true) as $metric) {
+            foreach ($metric->data->dataPoints as $point) {
+                $values[$metric->name] = $point->value;
+            }
+        }
+
+        return $values;
+    };
+}
+
+/**
+ * Turn telemetry on for the rest of the test, and collect the spans that end.
+ *
+ * @return ArrayObject<int, SpanDataInterface>
+ */
+function recordSpans(): ArrayObject
+{
+    $spans = new ArrayObject;
+    $scope = Configurator::create()
+        ->withTracerProvider(new TracerProvider(new SimpleSpanProcessor(new InMemoryExporter($spans))))
+        ->withPropagator(TraceContextPropagator::getInstance())
+        ->activate();
+    test()->beforeApplicationDestroyed(fn () => $scope->detach());
+
+    return $spans;
 }

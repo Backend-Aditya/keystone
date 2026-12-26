@@ -64,6 +64,8 @@ final class DeadLetterReplay
         Kafka::publishSync(config()->string('kafka.topics.tenant_events'))
             ->withSerializer(new NullSerializer)
             ->withKey($message->key)
+            // The other headers only say why the event was rejected.
+            ->withHeaders(is_string($message->headers['traceparent'] ?? null) ? ['traceparent' => $message->headers['traceparent']] : [])
             ->withBody($message->payload)
             ->send();
     }

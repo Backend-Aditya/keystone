@@ -6,6 +6,7 @@ use App\Modules\Tenancy\Contracts\TenantEvent;
 use App\Modules\Tenancy\Contracts\TenantEventHandler;
 use App\Modules\Tenancy\Contracts\TenantEventHandlers;
 use App\Modules\Tenancy\Contracts\TenantEventType;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Str;
 use Junges\Kafka\Events\MessagePublished;
@@ -58,7 +59,8 @@ it('gives a failed event to the consumer that missed it, and to no other', funct
     $consume('activity');
     $consume($consumer);
 
-    [$original, $replayed] = kafkaMessages($this->topic);
+    // Each message has an id of its own.
+    [$original, $replayed] = array_map(fn (array $message) => Arr::except($message, 'headers'), kafkaMessages($this->topic));
     expect($handled)->toBe([$event->id])
         ->and(inTenant($this->tenant, fn () => ActivityEntry::query()->count()))->toBe(1)
         ->and($replayed)->toBe($original);

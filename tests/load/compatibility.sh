@@ -7,7 +7,8 @@
 set -euo pipefail
 
 export APP_IMAGE=${1:?Name the image of the running version}
-export MSYS_NO_PATHCONV=1 APP_DB_DATABASE=keystone_load APP_EVENTS_TOPIC="compatibility.$(date +%s)" COMPOSE_PROGRESS=quiet
+APP_EVENTS_TOPIC="compatibility.$(date +%s)"
+export MSYS_NO_PATHCONV=1 APP_DB_DATABASE=keystone_load APP_EVENTS_TOPIC COMPOSE_PROGRESS=quiet
 cd "$(dirname "$0")/../.."
 
 services='app relay consumer-activity consumer-usage consumer-notifications consumer-audit'

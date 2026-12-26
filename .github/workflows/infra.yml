@@ -34,6 +34,9 @@ jobs:
                   bash infra/terraform.sh bootstrap test
                   bash infra/terraform.sh modules/keystone test
 
+            - name: Test the Release Script
+              run: bash tests/deploy/deploy.test.sh
+
             - name: Scan for Weaknesses
               run: |
                   docker run --rm --volume "$PWD/infra:/infra:ro" aquasec/trivy:0.77.0 config \

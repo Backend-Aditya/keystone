@@ -1,0 +1,67 @@
+terraform {
+  required_version = "~> 1.17"
+
+  required_providers {
+    aws = {
+      source  = "hashicorp/aws"
+      version = "~> 6.75"
+    }
+  }
+
+  # infra/terraform.sh adds the bucket.
+  backend "s3" {
+    key          = "staging/terraform.tfstate"
+    encrypt      = true
+    use_lockfile = true
+  }
+}
+
+variable "region" {
+  type    = string
+  default = "ap-south-1"
+}
+
+variable "image" {
+  type = string
+}
+
+variable "alarm_email" {
+  type = string
+}
+
+provider "aws" {
+  region = var.region
+
+  default_tags {
+    tags = { Project = "keystone", Environment = "staging" }
+  }
+}
+
+data "aws_ecr_repository" "keystone" {
+  name = "keystone"
+}
+
+data "aws_iam_openid_connect_provider" "github" {
+  url = "https://token.actions.githubusercontent.com"
+}
+
+module "keystone" {
+  source = "../../modules/keystone"
+
+  name          = "keystone-staging"
+  environment   = "staging"
+  region        = var.region
+  image         = var.image
+  alarm_email   = var.alarm_email
+  repository    = "Backend-Aditya/keystone"
+  registry_arn  = data.aws_ecr_repository.keystone.arn
+  oidc_provider = data.aws_iam_openid_connect_provider.github.arn
+}
+
+output "url" {
+  value = module.keystone.url
+}
+
+output "deployer_role" {
+  value = module.keystone.deployer_role
+}

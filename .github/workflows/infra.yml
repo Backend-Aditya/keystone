@@ -1,0 +1,40 @@
+name: infra
+
+on:
+    push:
+        branches: [main]
+        paths: ['infra/**', 'tests/deploy/**', '.github/workflows/infra.yml']
+    pull_request:
+        paths: ['infra/**', 'tests/deploy/**', '.github/workflows/infra.yml']
+
+permissions:
+    contents: read
+
+jobs:
+    # Needs no AWS account: the tests make up AWS's answers.
+    terraform:
+        runs-on: ubuntu-latest
+        timeout-minutes: 15
+
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+
+            - name: Check the Format
+              run: bash infra/terraform.sh . fmt -check -recursive -diff
+
+            - name: Validate and Test
+              run: |
+                  for folder in bootstrap modules/keystone environments/staging environments/production; do
+                      echo "== $folder"
+                      bash infra/terraform.sh "$folder" init -backend=false -lockfile=readonly
+                      bash infra/terraform.sh "$folder" validate
+                  done
+                  bash infra/terraform.sh bootstrap test
+                  bash infra/terraform.sh modules/keystone test
+
+            - name: Scan for Weaknesses
+              run: |
+                  docker run --rm --volume "$PWD/infra:/infra:ro" aquasec/trivy:0.77.0 config \
+                      --exit-code 1 --severity HIGH,CRITICAL --ignorefile /infra/.trivyignore --skip-dirs '**/.terraform' /infra

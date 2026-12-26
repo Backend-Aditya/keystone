@@ -2,7 +2,9 @@
 
 FROM dunglas/frankenphp:1.14.2-php8.5 AS base
 
-RUN install-php-extensions opentelemetry-1.5.0 pcntl pdo_pgsql rdkafka redis
+# Telemetry is encoded with protobuf, which takes about 10 ms per request without the extension. Keep its version the same as
+# that of google/protobuf in composer.lock.
+RUN install-php-extensions opentelemetry-1.5.0 pcntl pdo_pgsql protobuf-5.37.1 rdkafka redis
 RUN mv "$PHP_INI_DIR/php.ini-production" "$PHP_INI_DIR/php.ini"
 COPY docker/app/php.ini "$PHP_INI_DIR/conf.d/99-app.ini"
 

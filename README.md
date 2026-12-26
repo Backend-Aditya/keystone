@@ -67,10 +67,10 @@ Then copy the `DB_REPLICA_*` lines from `.env.example` to your `.env`.
 ### Running the production image
 
 ```bash
-docker compose --profile app up -d --build --wait app   # http://127.0.0.1:8090
+docker compose --profile app up -d --build --wait   # http://127.0.0.1:8090
 ```
 
-It serves the app with [Laravel Octane](https://laravel.com/docs/octane) on FrankenPHP. The same image runs every worker: give it an Artisan command, such as `events:relay`. `composer dev` still uses PHP's own server, because Octane cannot run FrankenPHP on Windows.
+This starts the web server, [Laravel Octane](https://laravel.com/docs/octane) on FrankenPHP, and every worker from the same image. Add `app` to the command to start only the web server. `composer dev` still uses PHP's own server, because Octane cannot run FrankenPHP on Windows.
 
 | Variable                    | Default | Meaning                                           |
 | --------------------------- | ------- | ------------------------------------------------- |
@@ -79,6 +79,7 @@ It serves the app with [Laravel Octane](https://laravel.com/docs/octane) on Fran
 | `OCTANE_MAX_REQUESTS`       | 500     | Requests before a worker is replaced              |
 | `OCTANE_MAX_EXECUTION_TIME` | 30      | Seconds a request may take                        |
 | `TENANT_CACHE_SECONDS`      | 60      | How long tenant values are cached; 0 turns it off |
+| `TELEMETRY_ENABLED`         | false   | Send traces, logs and metrics                     |
 
 ## How tenants are isolated
 
@@ -109,7 +110,7 @@ API request ──> one transaction: the change + its event in `outbox`
 
 `tests/Feature/EventPipelineTest.php` crashes the relay and every consumer halfway, and checks that each event was applied exactly once.
 
-Run each worker in its own terminal. In production, let a process manager restart them when they stop.
+`docker compose --profile app up` runs the workers for you. To run them without it, give each its own terminal. In production, let a process manager restart them when they stop.
 
 ```bash
 php artisan events:relay
@@ -122,12 +123,56 @@ php artisan schedule:work   # stores request counts, checks the audit log, delet
 
 When you add an event type, deploy the consumers before the code that records it.
 
+## Monitoring
+
+```bash
+TELEMETRY_ENABLED=true docker compose --profile app --profile monitoring up -d --build --wait
+```
+
+Grafana is then at <http://127.0.0.1:3000>, with the Keystone dashboard as its home page. It needs about 1.5 GB of memory. Traces are in Tempo, logs in Loki and metrics in Prometheus, all kept on your machine.
+
+**One trace follows a change** from the API request through the relay and Kafka to all four consumers. The `outbox` stores the trace id with the event, so this also works when the relay is hours late. A caller can send its own `traceparent` header to continue its trace.
+
+**Secrets are removed before anything is sent:** query strings, tokens, passwords, email addresses, IP addresses, database values and Redis arguments. If the collector does not answer within a second, the app stops trying for 30 seconds.
+
+**Telemetry is not free.** It goes out after the response, but the worker is busy until then, so under full load the next request waits. With 8 clients that never pause, 4 workers and Grafana on the same laptop, the medians of three runs were:
+
+| Telemetry | Median time | 95th percentile |
+| --------- | ----------- | --------------- |
+| Off       | 31 ms       | 89 ms           |
+| On        | 45 ms       | 117 ms          |
+
+With a single client it adds about 2 ms. To measure it yourself, start the `monitoring` profile and run `AFTER_TELEMETRY=true bash tests/load/compare.sh keystone-app keystone-app`.
+
+### Objectives
+
+Over 30 days, health checks not counted:
+
+- 99.9% of API requests end without a server error.
+- 95% of API requests take less than 250 ms.
+
+### Alerts
+
+They appear on the dashboard and in Grafana's alert list. No messages are sent yet.
+
+| Alert                                    | Meaning                                       | Do first                                                         |
+| ---------------------------------------- | --------------------------------------------- | ---------------------------------------------------------------- |
+| `ApiErrorsBurnFast`, `ApiErrorsBurnSlow` | Errors would use up the 30 days' budget early | Open a failed trace in Tempo                                     |
+| `ApiSlownessBurnFast`, `…BurnSlow`       | The same for slow requests                    | Compare the spans of a slow trace; check the databases           |
+| `EventsNotPublished`                     | An event has waited over two minutes          | Check Kafka, then the relay's log                                |
+| `RelayMissing`                           | The relay has not reported for five minutes   | `docker compose --profile app up -d relay`                       |
+| `ConsumerBehind`                         | Over 1,000 events wait for one consumer       | Check that consumer's log                                        |
+| `EventRejected`                          | A consumer could not apply an event           | Fix the cause, then run `php artisan events:replay-dead-letters` |
+
+The rules are in `docker/monitoring/rules.yaml`. `docker/monitoring/test.sh` tests them.
+
 ## Performance
 
 **Workers keep the app in memory** between requests, so nothing of one request may remain for the next. `tests/Feature/WorkerStateTest.php` sends different users and tenants through one worker, also after failed requests. `tests/Octane` tests the real server while its workers are replaced, its database connections are lost and requests run out of time. To run it:
 
 ```bash
 APP_DB_DATABASE=keystone_test OCTANE_WORKERS=1 OCTANE_MAX_REQUESTS=20 OCTANE_MAX_EXECUTION_TIME=3 \
+    TELEMETRY_ENABLED=true OTEL_EXPORTER_OTLP_ENDPOINT=http://app:4318 \
     docker compose --profile app up -d --build --wait app
 OCTANE_URL=http://127.0.0.1:8090 vendor/bin/pest tests/Octane
 ```
@@ -157,16 +202,21 @@ Reads of tenants, workspaces and activity over 50 tenants, from 16 clients that 
 
 None of the 60,297 requests failed. The load generator, the app and all databases shared one laptop (Intel i5-12500H, Docker Desktop on Windows), so compare the rows with each other and not with a real server.
 
-To repeat it, create a `keystone_load` database with the same grants as in `docker/postgres/init.sql`, then:
+To repeat it:
 
 ```bash
-DB_DATABASE=keystone_load php artisan migrate --database=pgsql_owner
-php tests/load/seed.php
+bash tests/load/prepare.sh   # once: creates and fills the keystone_load database
 APP_DB_DATABASE=keystone_load docker compose --profile app up -d --build --wait app
 docker run --rm --network keystone_default -v "$PWD/tests/load:/load:ro" -e BASE_URL=http://app:8000 grafana/k6 run /load/tenant-reads.js
 ```
 
 `tests/load/classic.yaml` starts the same image without Octane.
+
+**Every pull request is load tested** against its base branch. Both images run side by side and each client alternates between them, so whatever else the machine does slows down both. The check fails if the 95th percentile gets over 20% and over 5 ms worse, or if a request fails. To compare two images yourself:
+
+```bash
+bash tests/load/compare.sh keystone-app:before keystone-app:after
+```
 
 ## API
 
@@ -208,6 +258,6 @@ Each entry holds a hash of its content and of the entry before it, signed with `
 - [x] Milestone 2: outbox, Kafka relay, safe consumers, read models and notifications
 - [x] Milestone 3: OpenAPI spec, rate limits, usage metering and audit log
 - [x] Milestone 4: Octane with FrankenPHP, caching, read replica and state-leak tests
-- [ ] Milestone 5: OpenTelemetry, dashboards, service-level objectives and load tests
+- [x] Milestone 5: OpenTelemetry, dashboards, service-level objectives and load tests
 - [ ] Milestone 6: Terraform for AWS, blue-green releases and zero-downtime migrations
 - [ ] Milestone 7: architecture diagram, decision records and demo

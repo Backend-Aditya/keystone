@@ -24,3 +24,11 @@ it('gives the relay a role that cannot bypass row-level security or read tenant 
         ->and($role->rolbypassrls)->toBeFalse()
         ->and(fn () => $relay->select('select * from memberships'))->toThrow(QueryException::class, 'permission denied');
 });
+
+it('lets the relay see which tenants exist, but not their names', function () {
+    $relay = DB::connection('pgsql_relay');
+
+    expect($relay->table('tenants')->pluck('id'))->toBeIterable()
+        ->and(fn () => $relay->table('tenants')->pluck('name'))->toThrow(QueryException::class, 'permission denied')
+        ->and(fn () => $relay->table('tenants')->delete())->toThrow(QueryException::class, 'permission denied');
+});

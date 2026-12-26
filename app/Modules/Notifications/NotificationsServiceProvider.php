@@ -2,6 +2,7 @@
 
 namespace App\Modules\Notifications;
 
+use App\Modules\Notifications\Console\RecountUsage;
 use App\Modules\Notifications\Console\VerifyAudit;
 use App\Modules\Notifications\Consumers\CountUsage;
 use App\Modules\Notifications\Consumers\NotifyMembers;
@@ -33,7 +34,7 @@ class NotificationsServiceProvider extends ServiceProvider
         $handlers->register('notifications', NotifyMembers::class);
         $handlers->register('audit', RecordAudit::class);
 
-        $this->commands([VerifyAudit::class]);
+        $this->commands([RecountUsage::class, VerifyAudit::class]);
 
         Gate::policy(ActivityEntry::class, ActivityEntryPolicy::class);
         Gate::policy(AuditEntry::class, AuditEntryPolicy::class);

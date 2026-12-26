@@ -1,0 +1,55 @@
+name: load
+
+on:
+    pull_request:
+
+permissions:
+    contents: read
+
+jobs:
+    compare:
+        runs-on: ubuntu-latest
+        timeout-minutes: 30
+
+        steps:
+            - name: Checkout the pull request
+              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+
+            - name: Checkout the base branch
+              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  ref: ${{ github.event.pull_request.base.sha }}
+                  path: storage/base
+                  persist-credentials: false
+
+            - name: Setup PHP
+              uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # v2
+              with:
+                  php-version: '8.5'
+                  extensions: rdkafka, redis
+                  tools: composer:v2
+                  coverage: none
+
+            - name: Build Both Images
+              run: |
+                  docker build -t keystone-app:base storage/base
+                  rm -rf storage/base
+                  docker build -t keystone-app:new .
+
+            - name: Prepare the Database
+              run: |
+                  docker compose up -d --wait
+                  composer install --no-interaction --no-progress
+                  cp .env.example .env
+                  php artisan key:generate
+                  php artisan passport:keys
+                  bash tests/load/prepare.sh
+                  # The container's user is not the runner's. These keys exist only for this run.
+                  chmod 0644 storage/oauth-*.key
+
+            - name: Compare
+              run: |
+                  set -o pipefail
+                  bash tests/load/compare.sh keystone-app:base keystone-app:new | tee -a "$GITHUB_STEP_SUMMARY"

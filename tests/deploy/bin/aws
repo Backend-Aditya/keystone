@@ -1,0 +1,95 @@
+#!/usr/bin/env bash
+# Stands in for the AWS command line in deploy.test.sh. Keeps its state in $FAKE_AWS, and writes each change to "log".
+set -euo pipefail
+
+command="$1 $2"
+shift 2
+declare -A option=()
+while [ $# -gt 0 ]; do
+    case ${2:-} in
+        --* | '') option[${1#--}]=true; shift ;;
+        *) option[${1#--}]=$2; shift 2; while [ $# -gt 0 ] && [[ $1 != --* ]]; do option[more]+=" $1"; shift; done ;;
+    esac
+done
+service=${option[service]:-${option[services]:-}}
+log() { echo "$*" >>"$FAKE_AWS/log"; }
+
+# service NAME: how AWS describes it.
+describe() {
+    jq -n --arg name "$1" --arg definition "$(cat "$FAKE_AWS/$1.definition")" --argjson desired "$(cat "$FAKE_AWS/$1.desired")" \
+        '{serviceName: $name, status: "ACTIVE", taskDefinition: $definition, desiredCount: $desired, runningCount: $desired,
+          deployments: [{status: "PRIMARY", taskDefinition: $definition, rolloutState: "COMPLETED"}],
+          networkConfiguration: {awsvpcConfiguration: {subnets: ["subnet-1"], securityGroups: ["sg-1"], assignPublicIp: "DISABLED"}}}'
+}
+
+case $command in
+    'ecs describe-services')
+        for name in $service ${option[more]:-}; do describe "$name"; done | jq -s '{services: ., failures: []}'
+        ;;
+    'ecs describe-task-definition')
+        name=${option[task-definition]##*/}
+        [[ $name == *:* ]] || name="$name:$(cat "$FAKE_AWS/$name.latest")"
+        jq --arg arn "arn:task-definition/$name" '{taskDefinition: (. + {taskDefinitionArn: $arn, revision: 1, status: "ACTIVE",
+            requiresAttributes: [], compatibilities: ["FARGATE"], registeredAt: "2026-12-26", registeredBy: "someone"}), tags: []}' "$FAKE_AWS/$name.json"
+        ;;
+    'ecs register-task-definition')
+        definition=${option[cli-input-json]}
+        # As AWS does: what only an answer contains is refused.
+        if jq -e 'has("revision") or has("registeredAt") or has("compatibilities") or has("taskDefinitionArn") or has("requiresAttributes") or has("status") or has("registeredBy")' <<<"$definition" >/dev/null; then
+            echo 'Unknown parameter in input' >&2
+            exit 252
+        fi
+        family=$(jq -r .family <<<"$definition")
+        revision=$(($(cat "$FAKE_AWS/$family.latest") + 1))
+        echo "$revision" >"$FAKE_AWS/$family.latest"
+        echo "$definition" >"$FAKE_AWS/$family:$revision.json"
+        log "register $family $(jq -c '[.containerDefinitions[].image]' <<<"$definition")"
+        jq -n --arg arn "arn:task-definition/$family:$revision" '{taskDefinition: {taskDefinitionArn: $arn}}'
+        ;;
+    'ecs run-task')
+        name=${option[task-definition]##*/}
+        log "run ${name%:*}"
+        echo "${name%:*}" >"$FAKE_AWS/task"
+        jq -n '{tasks: [{taskArn: "arn:task/keystone-test/0123"}], failures: []}'
+        ;;
+    'ecs list-tasks')
+        jq -n --arg running "$([ "${option[family]}" != "${RUNNING_TASK:-}" ] || echo arn:task/1)" '{taskArns: [$running | select(. != "")]}'
+        ;;
+    'application-autoscaling describe-scalable-targets')
+        jq -n --argjson minimum "$(cat "$FAKE_AWS/minimum")" --arg id "${option[resource-ids]}" '{ScalableTargets: [{ResourceId: $id, MinCapacity: $minimum, MaxCapacity: 6}]}'
+        ;;
+    'ecs describe-tasks')
+        polls=$(cat "$FAKE_AWS/task.polls" 2>/dev/null || echo 0)
+        echo $((polls + 1)) >"$FAKE_AWS/task.polls"
+        if [ "$polls" -lt "${SLOW_TASK:-0}" ]; then
+            jq -n '{tasks: [{lastStatus: "RUNNING", containers: [{name: "app"}]}]}'
+            exit
+        fi
+        code=0
+        [ "$(cat "$FAKE_AWS/task")" != "${FAILING_TASK:-}" ] || code=1
+        jq -n --argjson code "$code" '{tasks: [{lastStatus: "STOPPED", stoppedReason: "Essential container in task exited", containers: [{name: "app", exitCode: $code}]}]}'
+        ;;
+    'ecs update-service')
+        name=$service
+        log "update $name${option[desired-count]:+ to ${option[desired-count]} tasks}"
+        # AWS lists a new deployment a moment later.
+        if [ "$name" = "${FAILING_SERVICE:-}" ]; then echo ROLLBACK_SUCCESSFUL; else echo SUCCESSFUL; echo "${option[task-definition]}" >"$FAKE_AWS/$name.definition"; fi >"$FAKE_AWS/$name.outcome"
+        [ -z "${option[desired-count]:-}" ] || echo "${option[desired-count]}" >"$FAKE_AWS/$name.desired"
+        echo 3 >"$FAKE_AWS/$name.polls"
+        describe "$name" | jq '{service: .}'
+        ;;
+    'ecs list-service-deployments')
+        # The first answer after an update still shows only the old deployment.
+        polls=$(cat "$FAKE_AWS/$service.polls" 2>/dev/null || echo none)
+        old='{"serviceDeploymentArn": "arn:old", "createdAt": "2026-01-01T00:00:00+00:00", "status": "SUCCESSFUL"}'
+        case $polls in
+            none | 3) jq -n --argjson old "$old" '{serviceDeployments: [$old]}' ;;
+            2 | 1) jq -n --argjson old "$old" '{serviceDeployments: [$old, {serviceDeploymentArn: "arn:new", createdAt: "2026-02-01T00:00:00+00:00", status: "IN_PROGRESS"}]}' ;;
+            *) jq -n --argjson old "$old" --arg status "$(cat "$FAKE_AWS/$service.outcome")" '{serviceDeployments: [$old, {serviceDeploymentArn: "arn:new", createdAt: "2026-02-01T00:00:00+00:00", status: $status}]}' ;;
+        esac
+        [ "$polls" = none ] || echo $((polls > 0 ? polls - 1 : 0)) >"$FAKE_AWS/$service.polls"
+        ;;
+    'ecs wait') ;;
+    'logs get-log-events') jq -n '{events: [{message: "output of the task"}]}' ;;
+    *) echo "The fake does not know: $command" >&2; exit 1 ;;
+esac

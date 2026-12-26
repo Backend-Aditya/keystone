@@ -1,0 +1,14 @@
+# Each of these was a decision. Everything else that is high or critical fails the build.
+
+# The state bucket uses AWS's own key. One of ours would cost money, and protect nothing more in a single account.
+AWS-0132
+# Alarms hold no secrets, and CloudWatch cannot publish to a topic with AWS's own key.
+AWS-0095
+# Wrong: MSK always encrypts its disks, with AWS's own key unless another is named.
+AWS-0179
+# A web application firewall costs about $10 a month. The app limits requests by itself.
+AWS-0011
+# Plain HTTP only between CloudFront, the load balancer and the tasks, inside AWS's private network. Visitors get HTTPS.
+AWS-0054
+# Tasks reach AWS's services and Docker Hub, which have no fixed addresses.
+AWS-0104

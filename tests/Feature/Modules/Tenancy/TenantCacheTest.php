@@ -77,13 +77,14 @@ it('never lets one caller change the page of another', function (string $query, 
 ]);
 
 it('does not let callers fill the cache', function (string $query) {
-    $keys = fn () => count(Redis::connection('tenant_cache')->keys('*'));
+    $keys = fn () => Redis::connection('tenant_cache')->keys('*');
     api('GET', "{$this->url}/workspaces", $this->token)->assertOk();
     $before = $keys();
 
     api('GET', "{$this->url}/workspaces?{$query}", $this->token)->assertOk();
 
-    expect($keys())->toBe($before);
+    // Not the number of keys, because those of earlier tests expire meanwhile.
+    expect(array_values(array_diff($keys(), $before)))->toBe([]);
 })->with(['unknown=1', 'page[cursor]='.(new Cursor(['id' => '01900000-0000-7000-8000-000000000000']))->encode()]);
 
 it('shows every change to the workspaces at once', function () {

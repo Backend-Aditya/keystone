@@ -135,3 +135,22 @@ it('lets the relay role see which tenants have a log, and nothing else of it', f
         ->toBe(collect($this->tenants)->sort()->values()->all())
         ->and(fn () => DB::connection('pgsql_relay')->table('audit_entries')->pluck('data'))->toThrow('permission denied');
 });
+
+it('logs the last hash of each tenant, so that a copy exists outside the database', function () {
+    Log::spy();
+
+    $this->artisan('audit:verify')->assertSuccessful();
+
+    foreach ($this->tenants as $id) {
+        $hash = inTenant((new Tenant)->forceFill(['id' => $id]), fn () => DB::table('audit_entries')->where('sequence', 3)->value('hash'));
+
+        // In the message, because some log services drop the context.
+        Log::shouldHaveReceived('info')->withArgs(fn (string $message) => $message === "Audit log of {$id}: 3 entries, last hash {$hash}")->once();
+    }
+});
+
+it('does not start the audit consumer without a key, which would reject every event', function () {
+    config(['app.audit_key' => '', 'kafka.connections.default.brokers' => '127.0.0.1:1']);
+
+    expect(fn () => $this->artisan('events:consume audit --stop-when-empty')->run())->toThrow(RuntimeException::class, 'AUDIT_KEY');
+});

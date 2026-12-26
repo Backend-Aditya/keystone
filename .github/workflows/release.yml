@@ -1,0 +1,63 @@
+name: release
+
+# One environment. Called by deploy.yml.
+on:
+    workflow_call:
+        inputs:
+            environment:
+                type: string
+                required: true
+            digest:
+                type: string
+                required: true
+            force:
+                type: boolean
+                default: false
+
+permissions: {}
+
+jobs:
+    release:
+        runs-on: ubuntu-latest
+        timeout-minutes: 90
+        environment:
+            name: ${{ inputs.environment }}
+            url: ${{ vars.APP_URL }}
+        # A second release waits. Cancelling one half way would leave it to AWS.
+        concurrency:
+            group: deploy-${{ inputs.environment }}
+            cancel-in-progress: false
+        permissions:
+            contents: read
+            id-token: write
+
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+
+            - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+              with:
+                  role-to-assume: ${{ vars.AWS_ROLE }}
+                  aws-region: ${{ vars.AWS_REGION }}
+                  # A release waits for the old version to stay ready for a while.
+                  role-duration-seconds: 7200
+
+            - id: registry
+              uses: aws-actions/amazon-ecr-login@4e2d8e39d7a39068ab482ed3757ebcfbe06f5e47 # v2.2.1
+
+            - name: Release
+              env:
+                  FORCE: ${{ inputs.force && '1' || '' }}
+                  IMAGE: ${{ steps.registry.outputs.registry }}/keystone@${{ inputs.digest }}
+                  NAME: keystone-${{ inputs.environment }}
+              run: bash infra/deploy.sh "$NAME" "$IMAGE"
+
+            - name: Check the Result From Outside
+              env:
+                  APP_URL: ${{ vars.APP_URL }}
+              run: |
+                  curl --fail --silent --show-error --retry 5 --retry-all-errors --output /dev/null "$APP_URL/up"
+                  # Reaches the API, and is refused without a token.
+                  status=$(curl --silent --output /dev/null --write-out '%{http_code}' --header 'Accept: application/vnd.api+json' "$APP_URL/api/v1/tenants")
+                  [ "$status" = 401 ] || { echo "::error::The API answered $status instead of 401."; exit 1; }

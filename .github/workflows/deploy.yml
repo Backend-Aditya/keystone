@@ -1,0 +1,86 @@
+name: deploy
+
+# Started by hand, never by a push. See "Running on AWS" in the README for the settings that it needs.
+on:
+    workflow_dispatch:
+        inputs:
+            force:
+                description: Release again even if this version already runs, to use new settings from Terraform
+                type: boolean
+                default: false
+
+permissions: {}
+
+jobs:
+    build:
+        # AWS checks the environment too: no other repository, and nothing outside these environments, can take the role.
+        if: github.ref == 'refs/heads/main'
+        runs-on: ubuntu-latest
+        timeout-minutes: 30
+        environment: staging
+        permissions:
+            actions: read
+            contents: read
+            id-token: write
+        outputs:
+            digest: ${{ steps.image.outputs.digest }}
+
+        steps:
+            - name: Check That the Tests Passed
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              run: |
+                  passed=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/tests.yml/runs?head_sha=$GITHUB_SHA&status=success" --jq .total_count)
+                  if [ "$passed" = 0 ]; then
+                      echo "::error::The tests have not passed for $GITHUB_SHA."
+                      exit 1
+                  fi
+
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+
+            - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+              with:
+                  role-to-assume: ${{ vars.AWS_ROLE }}
+                  aws-region: ${{ vars.AWS_REGION }}
+
+            - id: registry
+              uses: aws-actions/amazon-ecr-login@4e2d8e39d7a39068ab482ed3757ebcfbe06f5e47 # v2.2.1
+
+            - name: Build the Image Once
+              id: image
+              env:
+                  IMAGE: ${{ steps.registry.outputs.registry }}/keystone:${{ github.sha }}
+              run: |
+                  digest() { aws ecr describe-images --repository-name keystone --image-ids "imageTag=$GITHUB_SHA" --query 'imageDetails[0].imageDigest' --output text; }
+                  if ! digest 2>/dev/null; then
+                      docker build --tag "$IMAGE" .
+                      docker push "$IMAGE"
+                  fi
+                  echo "digest=$(digest)" >> "$GITHUB_OUTPUT"
+
+    staging:
+        needs: build
+        uses: ./.github/workflows/release.yml
+        permissions:
+            contents: read
+            id-token: write
+        with:
+            environment: staging
+            digest: ${{ needs.build.outputs.digest }}
+            force: ${{ inputs.force }}
+
+    # Receives exactly the image that staging runs, after the approval that its GitHub environment asks for. Off until the
+    # variable exists, because GitHub creates a missing environment by itself, without any protection.
+    production:
+        needs: [build, staging]
+        if: vars.PRODUCTION_ENABLED == 'true'
+        uses: ./.github/workflows/release.yml
+        permissions:
+            contents: read
+            id-token: write
+        with:
+            environment: production
+            digest: ${{ needs.build.outputs.digest }}
+            force: ${{ inputs.force }}

@@ -72,6 +72,13 @@ Migrate **before** you start the new version, because every change now saves a t
 php artisan migrate --database=pgsql_owner
 ```
 
+### Upgrading from milestone 5
+
+```bash
+php artisan migrate --database=pgsql_owner
+php artisan usage:recount   # repairs the counts of tenants that are older than milestone 2
+```
+
 ### Running the production image
 
 ```bash
@@ -258,7 +265,83 @@ Owners, admins and API clients can read the log of every change at `/tenants/{te
 Each entry holds a hash of its content and of the entry before it, signed with `AUDIT_KEY`. Changing, removing or reordering entries breaks the chain, and `php artisan audit:verify` reports where. It runs every day and logs a critical error if a chain is broken.
 
 - **Use a long random `AUDIT_KEY` in production, and never change it.** Older entries would no longer verify.
-- **The log alone cannot show that its newest entries were cut off.** `audit:verify` prints the length and last hash of each log. Store them somewhere else to compare later.
+- **The log alone cannot show that its newest entries were cut off.** `audit:verify` logs the length and last hash of each log every day. Where logs are kept outside the database, as on AWS, an entry that is missing later shows up as a shorter log.
+
+## Changing the database without downtime
+
+During a release the old and the new version use the same database, so a migration must never break the version that is running. `tests/Feature/MigrationSafetyTest.php` checks every new migration for unsafe statements, and each pull request runs the image of its base branch on the new schema.
+
+Remove or rename a column in three releases:
+
+1. Add the new column, which must be nullable or have a default. Write both, and read the old one.
+2. Copy the old values in batches, and read the new column.
+3. Drop the old column. Name the release that stopped using it in the migration's constant `UNUSED_SINCE`.
+
+- **Build indexes with `CREATE INDEX CONCURRENTLY`** and `$withinTransaction = false`. See the index on `outbox.published_at`.
+- **A migration gives up after 5 seconds** if it cannot lock a table, because every request would wait behind it. Run it again later.
+
+## Running on AWS
+
+> [!IMPORTANT]
+> **None of this has run on real AWS yet.** The Terraform code is validated and tested against made-up AWS answers, and the release script against a fake AWS command line. Expect to fix details the first time.
+
+```
+                    visitors
+                       │ HTTPS
+                  CloudFront
+                       │ private connection
+        ┌──────────────┼─ VPC ─────────────────────────────┐
+        │   internal load balancer                         │
+        │        │ blue or green                           │
+        │   web tasks       relay, 4 consumers, scheduler  │   ECS Fargate, each task with its own secrets
+        │        └───────┬──────────┘                      │
+        │   PostgreSQL ──┼── Valkey ── Kafka (MSK)         │   no route to the internet
+        └──────────────────────────────────────────────────┘
+```
+
+`infra/modules/keystone` describes one environment. **Staging** is small and easy to destroy. **Production** adds a second zone, a read replica, protection against deletion and 14 days of backups.
+
+### Creating an environment
+
+**This costs money.** Staging costs roughly $0.40 per hour in Mumbai, or $10 a day, estimated from list prices in December 2026. Production costs several times as much. You get an email when half of the monthly budget of $50 is spent.
+
+You need Docker and AWS credentials in `~/.aws`. Terraform makes up the passwords and keys, and writes them only to AWS Secrets Manager: they are in no file, plan or state.
+
+```bash
+# Once per AWS account: the state's bucket, the image registry and GitHub's sign-in
+infra/terraform.sh bootstrap init
+infra/terraform.sh bootstrap apply
+
+export STATE_BUCKET=...             # printed by the last command
+export TF_VAR_alarm_email=...       # receives alarms, after you confirm a message from AWS
+infra/terraform.sh environments/staging init
+infra/terraform.sh environments/staging apply    # takes about 40 minutes, mostly for Kafka
+```
+
+Then create the environment `staging` in the settings of the GitHub repository, with the variables `AWS_ROLE` (`deployer_role`), `APP_URL` (`url`) and `AWS_REGION`. Allow only the branch `main` to use it: AWS refuses every other branch as well. For production, also **add required reviewers**, and then set the repository variable `PRODUCTION_ENABLED` to `true`.
+
+Mails, such as those that confirm an address, only appear in the log until you configure a mail service.
+
+### Releasing
+
+Start the workflow **deploy** on GitHub. It accepts only commits on `main` whose tests passed. There are no AWS keys on GitHub: AWS trusts this repository's environments for the length of one release.
+
+1. The image is built once. Production later gets exactly the image that staging ran.
+2. The migrations run. If they fail, nothing else happens.
+3. The workers are replaced, so that they know a new event before the first one is sent.
+4. The new web version starts beside the old one, and gets all traffic once it is healthy. The old one stays ready for 5 minutes, or 15 in production.
+
+**Rolling back:** AWS returns to the old version by itself if the new one does not become healthy, or if server errors or slow answers raise an alarm while the old one is ready. The workflow then ends red. The workers keep the new version, which is safe because both versions understand the same schema and events. To go back later, revert the commit and release again. Migrations are never undone.
+
+**New settings from Terraform** are used from the next release on. Start it with `force` if the version stays the same.
+
+### Destroying it
+
+```bash
+infra/terraform.sh environments/staging destroy
+```
+
+This deletes staging's data for good. The bucket and the registry of `bootstrap` remain, and cost a few cents a month.
 
 ## Status
 
@@ -267,5 +350,5 @@ Each entry holds a hash of its content and of the entry before it, signed with `
 - [x] Milestone 3: OpenAPI spec, rate limits, usage metering and audit log
 - [x] Milestone 4: Octane with FrankenPHP, caching, read replica and state-leak tests
 - [x] Milestone 5: OpenTelemetry, dashboards, service-level objectives and load tests
-- [ ] Milestone 6: Terraform for AWS, blue-green releases and zero-downtime migrations
+- [x] Milestone 6: Terraform for AWS, blue-green releases and zero-downtime migrations (not yet run on real AWS)
 - [ ] Milestone 7: architecture diagram, decision records and demo

@@ -5,6 +5,7 @@ locals {
     app-key        = 1
     passport       = 1
     audit-key      = 1
+    database-admin = 1
     database-app   = 1
     database-owner = 1
     database-relay = 1
@@ -53,6 +54,7 @@ resource "aws_secretsmanager_secret_version" "this" {
       public  = ephemeral.tls_private_key.passport.public_key_pem
     })
     audit-key      = ephemeral.random_password.this["audit-key"].result
+    database-admin = ephemeral.random_password.this["database-admin"].result
     database-app   = ephemeral.random_password.this["database-app"].result
     database-owner = ephemeral.random_password.this["database-owner"].result
     database-relay = ephemeral.random_password.this["database-relay"].result
@@ -62,7 +64,8 @@ resource "aws_secretsmanager_secret_version" "this" {
   secret_string_wo_version = each.value
 }
 
-# Read back instead of reused: if creating the cache fails, the next run would make up another password.
-ephemeral "aws_secretsmanager_secret_version" "redis" {
-  secret_id = aws_secretsmanager_secret_version.this["redis"].secret_id
+# Read back instead of reused: if creating the service fails, the next run would make up another password.
+ephemeral "aws_secretsmanager_secret_version" "this" {
+  for_each  = toset(["database-admin", "redis"])
+  secret_id = aws_secretsmanager_secret_version.this[each.key].secret_id
 }

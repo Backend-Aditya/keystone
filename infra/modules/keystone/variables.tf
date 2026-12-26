@@ -28,8 +28,8 @@ variable "image" {
   }
 }
 
-variable "repository" {
-  description = "The GitHub repository that may deploy, as owner/name."
+variable "github_subject" {
+  description = "How GitHub names the repository that may deploy, in its tokens: \"sub_claim_prefix\" of gh api repos/OWNER/NAME/actions/oidc/customization/sub. Contains ids, so that nobody can take over a deleted name."
   type        = string
 }
 

@@ -318,7 +318,7 @@ infra/terraform.sh environments/staging init
 infra/terraform.sh environments/staging apply    # takes about 40 minutes, mostly for Kafka
 ```
 
-Then create the environment `staging` in the settings of the GitHub repository, with the variables `AWS_ROLE` (`deployer_role`), `APP_URL` (`url`) and `AWS_REGION`. For production, also **add required reviewers** and allow only the branch `main`, and then set the repository variable `PRODUCTION_ENABLED` to `true`.
+Then create the environment `staging` in the settings of the GitHub repository, with the variables `AWS_ROLE` (`deployer_role`), `APP_URL` (`url`) and `AWS_REGION`. Allow only the branch `main` to use it: AWS refuses every other branch as well. For production, also **add required reviewers**, and then set the repository variable `PRODUCTION_ENABLED` to `true`.
 
 Mails, such as those that confirm an address, only appear in the log until you configure a mail service.
 

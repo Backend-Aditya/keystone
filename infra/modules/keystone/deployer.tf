@@ -1,6 +1,6 @@
 # The role that GitHub Actions takes for a few minutes to release. There are no access keys.
 locals {
-  deployer_subject = "repo:${var.repository}:environment:${var.environment}"
+  deployer_subject = "${var.github_subject}:environment:${var.environment}"
   account          = data.aws_caller_identity.current.account_id
   task_roles       = flatten([for task in concat([module.web], values(module.worker)) : [task.task_exec_iam_role_arn, task.tasks_iam_role_arn]])
 }
@@ -27,13 +27,20 @@ data "aws_iam_policy_document" "deployer_trust" {
       variable = "token.actions.githubusercontent.com:sub"
       values   = [local.deployer_subject]
     }
+
+    # A branch can change the workflow, but not this.
+    condition {
+      test     = "StringEquals"
+      variable = "token.actions.githubusercontent.com:ref"
+      values   = ["refs/heads/main"]
+    }
   }
 }
 
 data "aws_iam_policy_document" "deployer" {
   # AWS offers no narrower permission for these.
   statement {
-    actions   = ["ecs:RegisterTaskDefinition", "ecs:DescribeTaskDefinition", "ecr:GetAuthorizationToken"]
+    actions   = ["ecs:RegisterTaskDefinition", "ecs:DescribeTaskDefinition", "ecs:ListTasks", "ecr:GetAuthorizationToken", "application-autoscaling:DescribeScalableTargets"]
     resources = ["*"]
   }
 

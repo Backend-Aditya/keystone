@@ -27,6 +27,9 @@ it('finds the caller behind two proxies, whatever the caller claims', function (
 
     expect(callBehindProxies(['X-Forwarded-For' => $forwardedFor])['ip'])->toBe('203.0.113.9');
 })->with([
+    // On AWS, CloudFront writes the last address, and the load balancer adds nothing.
+    'one address' => '203.0.113.9',
+    'forged addresses, on AWS' => '10.0.9.9, 198.51.100.1, 203.0.113.9',
     'honest caller' => '203.0.113.9, 10.0.2.8',
     'forged address in front' => '198.51.100.1, 203.0.113.9, 10.0.2.8',
     'forged address of a proxy' => '10.0.9.9, 203.0.113.9, 10.0.2.8',

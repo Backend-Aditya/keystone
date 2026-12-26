@@ -24,9 +24,11 @@ resource "aws_db_instance" "this" {
   instance_class = local.production ? "db.t4g.medium" : "db.t4g.micro"
   db_name        = "keystone"
 
-  # "keystone_admin" creates the roles of the app: see the db:prepare command. RDS makes and keeps the password.
-  username                    = "keystone_admin"
-  manage_master_user_password = true
+  # "keystone_admin" creates the roles of the app: see the db:prepare command. RDS could manage
+  # this password itself, but then it refuses read replicas.
+  username            = "keystone_admin"
+  password_wo         = ephemeral.aws_secretsmanager_secret_version.this["database-admin"].secret_string
+  password_wo_version = local.secret_versions.database-admin
 
   storage_type          = "gp3"
   allocated_storage     = 20
@@ -86,7 +88,7 @@ resource "aws_elasticache_replication_group" "this" {
 
   at_rest_encryption_enabled = true
   transit_encryption_enabled = true
-  auth_token_wo              = ephemeral.aws_secretsmanager_secret_version.redis.secret_string
+  auth_token_wo              = ephemeral.aws_secretsmanager_secret_version.this["redis"].secret_string
   auth_token_wo_version      = local.secret_versions.redis
 }
 

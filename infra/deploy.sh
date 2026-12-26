@@ -39,7 +39,15 @@ register() {
 
 # run PART: runs a task that ends by itself, and fails if it does.
 run() {
-    local definition task tasks code
+    local definition task tasks code running
+    running=$(aws_json ecs list-tasks --cluster "$name" --family "$name-$1" | jq -r '.taskArns[0] // empty')
+
+    # An earlier workflow may have given up on it, but AWS has not.
+    if [ -n "$running" ]; then
+        echo "$1 still runs, as $running. Wait until it ends." >&2
+        return 1
+    fi
+
     echo "Running $1"
     definition=$(register "$1")
     task=$(aws_json ecs run-task --cluster "$name" --launch-type FARGATE --task-definition "$definition" --network-configuration "$network" | jq -r '.tasks[0].taskArn // empty')
@@ -49,10 +57,20 @@ run() {
         return 1
     fi
 
-    aws ecs wait tasks-stopped --cluster "$name" --tasks "$task"
+    # Not with "aws ecs wait", which gives up after 10 minutes.
+    for _ in $(seq "${MAX_POLLS:-240}"); do
+        tasks=$(aws_json ecs describe-tasks --cluster "$name" --tasks "$task")
+        [ "$(jq -r '.tasks[0].lastStatus' <<<"$tasks")" != STOPPED ] || break
+        sleep "$poll"
+    done
+
+    if [ "$(jq -r '.tasks[0].lastStatus' <<<"$tasks")" != STOPPED ]; then
+        echo "$1 still runs after a long time, as $task. Release again when it has ended." >&2
+        return 1
+    fi
+
     aws_json logs get-log-events --log-group-name "/aws/ecs/$name-$1/app" --log-stream-name "ecs/app/${task##*/}" --start-from-head |
         jq -r '.events[].message' || echo 'It printed nothing.'
-    tasks=$(aws_json ecs describe-tasks --cluster "$name" --tasks "$task")
     code=$(jq -r '.tasks[0].containers[] | select(.name == "app").exitCode // "none"' <<<"$tasks")
 
     if [ "$code" != 0 ]; then
@@ -63,6 +81,10 @@ run() {
 
 latest_deployment() {
     aws_json ecs list-service-deployments --cluster "$name" --service "$name-$1" | jq -r '.serviceDeployments | sort_by(.createdAt) | last | "\(.serviceDeploymentArn // "none") \(.status // "none")"'
+}
+
+minimum_web_tasks() {
+    aws_json application-autoscaling describe-scalable-targets --service-namespace ecs --resource-ids "service/$name/$name-web" | jq '.ScalableTargets[0].MinCapacity // 1'
 }
 
 declare -A before=()
@@ -76,7 +98,7 @@ start() {
 
     # Only the first time. Later, the autoscaling decides.
     if [ "$(jq -r --arg name "$name-$1" '.services[] | select(.serviceName == $name).desiredCount' <<<"$services")" = 0 ]; then
-        count=(--desired-count 1)
+        count=(--desired-count "$([ "$1" = web ] && minimum_web_tasks || echo 1)")
     fi
 
     aws_json ecs update-service --cluster "$name" --service "$name-$1" --task-definition "$definition" "${count[@]}" >/dev/null
@@ -123,7 +145,9 @@ for part in "${workers[@]}" web; do
         exit 1
     fi
 
-    if [ "${FORCE:-}" = 1 ] || [ "$desired" = 0 ] || [ "$(image_of "$definition")" != "$image" ]; then
+    if [ "${FORCE:-}" = 1 ] || [ "$desired" = 0 ] || [ "$(image_of "$definition")" != "$image" ] ||
+        # A release that AWS has not finished, or has undone.
+        [ "$(latest_deployment "$part" | cut -d' ' -f2)" != SUCCESSFUL ]; then
         outdated+=("$part")
     fi
 done
@@ -133,7 +157,8 @@ if [ ${#outdated[@]} = 0 ]; then
     exit 0
 fi
 
-if [ "${PREPARE:-}" = 1 ] || [ "$(jq '[.services[].desiredCount] | add' <<<"$services")" = 0 ]; then
+# The workers tell whether this is the first release: the autoscaling may already have started web tasks.
+if [ "${PREPARE:-}" = 1 ] || [ "$(jq '[.services[] | select(.serviceName | endswith("-web") | not).desiredCount] | add' <<<"$services")" = 0 ]; then
     run prepare
 fi
 

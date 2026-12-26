@@ -52,7 +52,19 @@ case $command in
         echo "${name%:*}" >"$FAKE_AWS/task"
         jq -n '{tasks: [{taskArn: "arn:task/keystone-test/0123"}], failures: []}'
         ;;
+    'ecs list-tasks')
+        jq -n --arg running "$([ "${option[family]}" != "${RUNNING_TASK:-}" ] || echo arn:task/1)" '{taskArns: [$running | select(. != "")]}'
+        ;;
+    'application-autoscaling describe-scalable-targets')
+        jq -n --argjson minimum "$(cat "$FAKE_AWS/minimum")" --arg id "${option[resource-ids]}" '{ScalableTargets: [{ResourceId: $id, MinCapacity: $minimum, MaxCapacity: 6}]}'
+        ;;
     'ecs describe-tasks')
+        polls=$(cat "$FAKE_AWS/task.polls" 2>/dev/null || echo 0)
+        echo $((polls + 1)) >"$FAKE_AWS/task.polls"
+        if [ "$polls" -lt "${SLOW_TASK:-0}" ]; then
+            jq -n '{tasks: [{lastStatus: "RUNNING", containers: [{name: "app"}]}]}'
+            exit
+        fi
         code=0
         [ "$(cat "$FAKE_AWS/task")" != "${FAILING_TASK:-}" ] || code=1
         jq -n --argjson code "$code" '{tasks: [{lastStatus: "STOPPED", stoppedReason: "Essential container in task exited", containers: [{name: "app", exitCode: $code}]}]}'

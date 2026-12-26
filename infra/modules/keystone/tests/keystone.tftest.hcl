@@ -56,8 +56,7 @@ mock_provider "aws" {
   }
   mock_resource "aws_db_instance" {
     defaults = {
-      arn                = "arn:aws:rds:ap-south-1:123456789012:db:mock"
-      master_user_secret = [{ secret_arn = "arn:aws:secretsmanager:ap-south-1:123456789012:secret:rds-admin" }]
+      arn = "arn:aws:rds:ap-south-1:123456789012:db:mock"
     }
   }
 }
@@ -65,6 +64,11 @@ mock_provider "aws" {
 mock_provider "random" {}
 mock_provider "tls" {}
 mock_provider "time" {}
+
+override_resource {
+  target = aws_secretsmanager_secret.this["database-admin"]
+  values = { arn = "arn:aws:secretsmanager:ap-south-1:123456789012:secret:database-admin" }
+}
 
 # Each secret needs an address of its own, or the tests could not tell them apart.
 override_resource {
@@ -101,13 +105,13 @@ override_resource {
 }
 
 variables {
-  name          = "keystone-staging"
-  environment   = "staging"
-  image         = "123456789012.dkr.ecr.ap-south-1.amazonaws.com/keystone@sha256:0000000000000000000000000000000000000000000000000000000000000000"
-  repository    = "Backend-Aditya/keystone"
-  registry_arn  = "arn:aws:ecr:ap-south-1:123456789012:repository/keystone"
-  oidc_provider = "arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com"
-  alarm_email   = "alarms@example.com"
+  name           = "keystone-staging"
+  environment    = "staging"
+  image          = "123456789012.dkr.ecr.ap-south-1.amazonaws.com/keystone@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  github_subject = "repo:Backend-Aditya@143249966/keystone@1508519564"
+  registry_arn   = "arn:aws:ecr:ap-south-1:123456789012:repository/keystone"
+  oidc_provider  = "arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com"
+  alarm_email    = "alarms@example.com"
 }
 
 run "data_is_private_and_encrypted" {
@@ -116,8 +120,9 @@ run "data_is_private_and_encrypted" {
     error_message = "The database must be private and encrypted."
   }
   assert {
-    condition     = aws_db_instance.this.manage_master_user_password
-    error_message = "RDS must keep the administrator's password itself."
+    # AWS refuses a read replica of a database whose password RDS manages.
+    condition     = aws_db_instance.this.manage_master_user_password == null && aws_db_instance.this.password_wo_version == 1
+    error_message = "The administrator's password must come from Secrets Manager, without entering the state."
   }
   assert {
     condition     = aws_elasticache_replication_group.this.at_rest_encryption_enabled && aws_elasticache_replication_group.this.transit_encryption_enabled
@@ -189,12 +194,24 @@ run "releases_can_be_undone" {
     error_message = "The old version must stay ready for a while."
   }
   assert {
-    condition     = local.web_alarms.enable && local.web_alarms.rollback && length(local.web_alarms.alarm_names) >= 2
-    error_message = "Errors and slow answers must roll a release back."
+    condition     = local.web_alarms.enable && local.web_alarms.rollback && length(setsubtract(["keystone-staging-errors", "keystone-staging-slow", "keystone-staging-unreachable"], local.web_alarms.alarm_names)) == 0
+    error_message = "Errors, slow answers and answers that never come must roll a release back."
+  }
+  assert {
+    condition     = alltrue([for task in ["migrate", "prepare"] : !local.containers[task].app.restartPolicy.enabled])
+    error_message = "ECS would repeat a migration that takes longer than 5 minutes."
   }
   assert {
     condition     = aws_lb_listener_rule.production.action[0].forward[0].target_group != null
     error_message = "The rule must name both target groups."
+  }
+}
+
+run "the_caller_is_known" {
+  # The load balancer must not add the address that CloudFront calls it from, which may be public.
+  assert {
+    condition     = aws_lb.this.xff_header_processing_mode == "preserve"
+    error_message = "Limits would count CloudFront instead of the visitor."
   }
 }
 
@@ -228,9 +245,20 @@ run "production_survives_a_zone" {
   }
 }
 
+run "production_keeps_two_web_tasks" {
+  variables {
+    name        = "keystone-production"
+    environment = "production"
+  }
+  assert {
+    condition     = aws_appautoscaling_target.web.min_capacity == 2 && aws_appautoscaling_target.web.max_capacity == 6
+    error_message = "One failing task would be an outage."
+  }
+}
+
 run "only_this_repository_and_environment_can_deploy" {
   assert {
-    condition     = local.deployer_subject == "repo:Backend-Aditya/keystone:environment:staging"
+    condition     = local.deployer_subject == "repo:Backend-Aditya@143249966/keystone@1508519564:environment:staging"
     error_message = "A pull request, a fork or another environment could deploy."
   }
   assert {
@@ -240,5 +268,9 @@ run "only_this_repository_and_environment_can_deploy" {
   assert {
     condition     = one([for c in data.aws_iam_policy_document.deployer_trust.statement[0].condition : c.test if endswith(c.variable, ":sub")]) == "StringEquals"
     error_message = "The subject must match exactly."
+  }
+  assert {
+    condition     = one([for c in data.aws_iam_policy_document.deployer_trust.statement[0].condition : c.values if endswith(c.variable, ":ref")]) == tolist(["refs/heads/main"])
+    error_message = "Another branch could deploy with a workflow of its own."
   }
 }

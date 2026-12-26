@@ -50,14 +50,14 @@ data "aws_iam_openid_connect_provider" "github" {
 module "keystone" {
   source = "../../modules/keystone"
 
-  name          = "keystone-production"
-  environment   = "production"
-  region        = var.region
-  image         = var.image
-  alarm_email   = var.alarm_email
-  repository    = "Backend-Aditya/keystone"
-  registry_arn  = data.aws_ecr_repository.keystone.arn
-  oidc_provider = data.aws_iam_openid_connect_provider.github.arn
+  name           = "keystone-production"
+  environment    = "production"
+  region         = var.region
+  image          = var.image
+  alarm_email    = var.alarm_email
+  github_subject = "repo:Backend-Aditya@143249966/keystone@1508519564"
+  registry_arn   = data.aws_ecr_repository.keystone.arn
+  oidc_provider  = data.aws_iam_openid_connect_provider.github.arn
 }
 
 output "url" {

@@ -12,7 +12,8 @@ failures=0
 setup() {
     FAKE_AWS=$(mktemp -d)
     export FAKE_AWS
-    unset FAILING_TASK FAILING_SERVICE
+    unset FAILING_TASK FAILING_SERVICE RUNNING_TASK SLOW_TASK MAX_POLLS
+    echo 2 >"$FAKE_AWS/minimum"
     : >"$FAKE_AWS/log"
 
     for part in web $workers migrate prepare; do
@@ -73,9 +74,30 @@ setup; for part in web $workers; do echo 0 >"$FAKE_AWS/keystone-test-$part.desir
 check 'prepares the database and starts the tasks the first time' 'run keystone-test-prepare
 run keystone-test-migrate
 update keystone-test-relay to 1 tasks
-update keystone-test-web to 1 tasks' "$(changes | grep -E 'run|relay|web')"
+update keystone-test-web to 2 tasks' "$(changes | grep -E 'run|relay|web')"
 
-NEW='registry/keystone:latest' ; deploy
+# Terraform's scaling target can start web tasks before the first release.
+setup; for part in $workers; do echo 0 >"$FAKE_AWS/keystone-test-$part.desired"; done; deploy
+check 'prepares the database even if AWS already tries to start web tasks' 1 "$(grep -c 'run keystone-test-prepare' "$FAKE_AWS/log" || true)"
+
+setup; export SLOW_TASK=5; deploy
+check 'waits for a long migration' "0
+$everything" "$status
+$(changes)"
+
+setup; export SLOW_TASK=5 MAX_POLLS=3; deploy
+check 'releases nothing while a migration still runs' '1 run keystone-test-migrate' "$status $(changes)"
+
+setup; export RUNNING_TASK=keystone-test-migrate; deploy
+check 'never starts a second migration beside a running one' '1 ' "$status $(changes)"
+
+# As after a cancelled workflow: the service already names the new version, but AWS may still undo it.
+setup; deploy; for outcome in ROLLBACK_SUCCESSFUL IN_PROGRESS; do
+    echo "$outcome" >"$FAKE_AWS/keystone-test-web.outcome"; : >"$FAKE_AWS/log"; export MAX_POLLS=6; deploy
+    check "does not trust a release that is $outcome" 'update keystone-test-web' "$(changes | tail -1)"
+done
+
+setup; NEW='registry/keystone:latest' ; deploy
 check 'refuses an image without a digest' 1 "$status"
 
 exit $((failures > 0))

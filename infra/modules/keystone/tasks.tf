@@ -20,10 +20,7 @@ locals {
 
   tasks = merge(local.web, local.workers, local.one_off_tasks)
 
-  secret_arns = merge(
-    { for name, secret in aws_secretsmanager_secret.this : name => secret.arn },
-    { database-admin = aws_db_instance.this.master_user_secret[0].secret_arn },
-  )
+  secret_arns = { for name, secret in aws_secretsmanager_secret.this : name => secret.arn }
 
   # The variables that each secret becomes.
   secret_variables = {
@@ -32,7 +29,7 @@ locals {
     database-app   = { DB_PASSWORD = local.secret_arns.database-app }
     database-owner = { DB_OWNER_PASSWORD = local.secret_arns.database-owner }
     database-relay = { DB_RELAY_PASSWORD = local.secret_arns.database-relay }
-    database-admin = { DB_ADMIN_PASSWORD = "${local.secret_arns.database-admin}:password::" }
+    database-admin = { DB_ADMIN_PASSWORD = local.secret_arns.database-admin }
     redis          = { REDIS_PASSWORD = local.secret_arns.redis }
     passport = {
       PASSPORT_PRIVATE_KEY = "${local.secret_arns.passport}:private::"
@@ -81,7 +78,9 @@ locals {
       # Laravel writes its cached configuration when it starts.
       readonlyRootFilesystem = false
       # Longer than the longest request or event, and the most that Fargate allows.
-      stopTimeout                            = 120
+      stopTimeout = 120
+      # A task that ends by itself must not start again.
+      restartPolicy                          = { enabled = !contains(keys(local.one_off_tasks), name) }
       portMappings                           = name == "web" ? [{ containerPort = 8000 }, { containerPort = 9100 }] : []
       healthCheck                            = name == "web" ? { command = ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:9100/up"], interval = 10, retries = 3, startPeriod = 60, timeout = 5 } : null
       dependsOn                              = contains(keys(local.one_off_tasks), name) ? [] : [{ containerName = "pgbouncer", condition = "HEALTHY" }]
@@ -170,7 +169,7 @@ locals {
   web_alarms = {
     enable      = true
     rollback    = true
-    alarm_names = [for key in ["errors", "slow"] : aws_cloudwatch_metric_alarm.this[key].alarm_name]
+    alarm_names = [for key in ["errors", "slow", "unreachable"] : aws_cloudwatch_metric_alarm.this[key].alarm_name]
   }
 }
 
@@ -207,52 +206,8 @@ module "web" {
     }
   }
 
-  autoscaling_min_capacity = local.production ? 2 : 1
-  autoscaling_max_capacity = local.production ? 6 : 2
-  autoscaling_policies = {
-    cpu = {
-      target_tracking_scaling_policy_configuration = {
-        target_value                    = 60
-        predefined_metric_specification = { predefined_metric_type = "ECSServiceAverageCPUUtilization" }
-      }
-    }
-    # AWS's own metric for requests per task does not work with blue-green deployments.
-    requests = {
-      target_tracking_scaling_policy_configuration = {
-        # Per minute. A task answers more than twice as many: see "Performance" in the README.
-        target_value = 3000
-        customized_metric_specification = {
-          metrics = [
-            {
-              id          = "requests"
-              return_data = false
-              metric_stat = {
-                stat = "Sum"
-                metric = {
-                  namespace   = "AWS/ApplicationELB"
-                  metric_name = "RequestCount"
-                  dimensions  = [{ name = "LoadBalancer", value = aws_lb.this.arn_suffix }]
-                }
-              }
-            },
-            {
-              id          = "tasks"
-              return_data = false
-              metric_stat = {
-                stat = "Average"
-                metric = {
-                  namespace   = "ECS/ContainerInsights"
-                  metric_name = "RunningTaskCount"
-                  dimensions  = [{ name = "ClusterName", value = var.name }, { name = "ServiceName", value = "${var.name}-web" }]
-                }
-              }
-            },
-            { id = "perTask", expression = "requests / tasks", return_data = true },
-          ]
-        }
-      }
-    }
-  }
+  # Below. The module would take desired_count as the minimum, which is 0.
+  enable_autoscaling = false
 
   container_definitions    = local.containers.web
   task_exec_secret_arns    = [for secret in local.web.web.secrets : local.secret_arns[secret]]
@@ -261,4 +216,96 @@ module "web" {
   subnet_ids            = module.vpc.private_subnets
   create_security_group = false
   security_group_ids    = [aws_security_group.this["tasks"].id]
+}
+
+resource "aws_appautoscaling_target" "web" {
+  service_namespace  = "ecs"
+  resource_id        = "service/${var.name}/${module.web.name}"
+  scalable_dimension = "ecs:service:DesiredCount"
+  min_capacity       = local.production ? 2 : 1
+  max_capacity       = local.production ? 6 : 2
+}
+
+resource "aws_appautoscaling_policy" "cpu" {
+  name               = "${var.name}-cpu"
+  policy_type        = "TargetTrackingScaling"
+  service_namespace  = aws_appautoscaling_target.web.service_namespace
+  resource_id        = aws_appautoscaling_target.web.resource_id
+  scalable_dimension = aws_appautoscaling_target.web.scalable_dimension
+
+  target_tracking_scaling_policy_configuration {
+    target_value       = 60
+    scale_in_cooldown  = 300
+    scale_out_cooldown = 60
+
+    predefined_metric_specification {
+      predefined_metric_type = "ECSServiceAverageCPUUtilization"
+    }
+  }
+}
+
+# AWS's own metric for requests per task does not work with blue-green deployments.
+resource "aws_appautoscaling_policy" "requests" {
+  name               = "${var.name}-requests"
+  policy_type        = "TargetTrackingScaling"
+  service_namespace  = aws_appautoscaling_target.web.service_namespace
+  resource_id        = aws_appautoscaling_target.web.resource_id
+  scalable_dimension = aws_appautoscaling_target.web.scalable_dimension
+
+  target_tracking_scaling_policy_configuration {
+    # Per minute. A first guess: tune it with a load test on AWS.
+    target_value       = 3000
+    scale_in_cooldown  = 300
+    scale_out_cooldown = 60
+
+    customized_metric_specification {
+      metrics {
+        id          = "requests"
+        return_data = false
+
+        metric_stat {
+          stat = "Sum"
+
+          metric {
+            namespace   = "AWS/ApplicationELB"
+            metric_name = "RequestCount"
+
+            dimensions {
+              name  = "LoadBalancer"
+              value = aws_lb.this.arn_suffix
+            }
+          }
+        }
+      }
+
+      metrics {
+        id          = "tasks"
+        return_data = false
+
+        metric_stat {
+          stat = "Average"
+
+          metric {
+            namespace   = "ECS/ContainerInsights"
+            metric_name = "RunningTaskCount"
+
+            dimensions {
+              name  = "ClusterName"
+              value = var.name
+            }
+            dimensions {
+              name  = "ServiceName"
+              value = module.web.name
+            }
+          }
+        }
+      }
+
+      metrics {
+        id          = "per_task"
+        expression  = "requests / tasks"
+        return_data = true
+      }
+    }
+  }
 }

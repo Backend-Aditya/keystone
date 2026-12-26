@@ -4,6 +4,9 @@ resource "aws_lb" "this" {
   subnets                    = module.vpc.private_subnets
   security_groups            = [aws_security_group.this["load-balancer"].id]
   drop_invalid_header_fields = true
+  # CloudFront has already written the visitor's address last. The load balancer would add the one that CloudFront calls
+  # from, which the app would take for the visitor's.
+  xff_header_processing_mode = "preserve"
   enable_deletion_protection = local.production
 }
 

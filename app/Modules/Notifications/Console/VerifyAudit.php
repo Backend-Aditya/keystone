@@ -29,8 +29,10 @@ class VerifyAudit extends Command
             $result = $context->run($tenantId, fn () => $chain->verify());
 
             if ($result->brokenAt === null) {
-                // Cutting off the newest entries leaves a valid chain. Only a stored copy of this line reveals it.
-                $this->line("{$tenantId}: {$result->length} entries, last hash {$result->lastHash}");
+                // Cutting off the newest entries leaves a valid chain. Only a copy outside the database reveals it, so log it.
+                $state = "{$tenantId}: {$result->length} entries, last hash {$result->lastHash}";
+                $this->line($state);
+                Log::info("Audit log of {$state}");
 
                 continue;
             }

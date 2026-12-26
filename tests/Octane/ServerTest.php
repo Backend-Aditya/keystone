@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\User;
+use App\Modules\Tenancy\Contracts\TenantEventType;
 use App\Modules\Tenancy\Contracts\TenantPlan;
 use App\Modules\Tenancy\Models\Tenant;
 use App\Modules\Workspaces\Models\Workspace;
@@ -166,4 +167,74 @@ it('knows only the database password it needs', function () {
     expect($environment)->toMatch('/^DB_PASSWORD=.+$/m')
         ->toMatch('/^DB_OWNER_PASSWORD=$/m')
         ->toMatch('/^DB_RELAY_PASSWORD=$/m');
+});
+
+/**
+ * Hold a lock that a request or a worker needs, stop its container meanwhile, then release the lock.
+ */
+function stopWhileBlocked(string $container, Tenant $tenant, string $lockingQuery, Closure $start): void
+{
+    $lock = DB::connection('pgsql_owner');
+    $lock->beginTransaction();
+
+    try {
+        $lock->select("select set_config('app.tenant_id', ?, true)", [$tenant->id]);
+        $lock->select($lockingQuery);
+        $start();
+        retry(100, fn () => throw_unless(
+            $lock->scalar('select count(*) from pg_locks where not granted') > 0,
+            'Nothing waits for the lock.',
+        ), 100);
+        $stop = Process::path(base_path())->start(['docker', 'stop', '--timeout', '20', $container]);
+        usleep(1_800_000);
+    } finally {
+        $lock->rollBack();
+    }
+
+    $stop->wait()->throw();
+}
+
+it('finishes a request before it stops', function () {
+    [$acme] = $this->tenants;
+    $workspace = inTenant($acme, fn () => Workspace::query()->firstOrFail());
+    $container = trim(Process::path(base_path())->run('docker compose --profile app ps -q app')->throw()->output());
+    $request = null;
+
+    try {
+        stopWhileBlocked($container, $acme, "select 1 from workspaces where id = '{$workspace->id}' for update", function () use (&$request, $acme, $workspace) {
+            $request = Process::start(['curl', '-sS', '-w', '%{http_code}', '-X', 'PATCH', server($acme, "/workspaces/{$workspace->id}"),
+                '-H', 'Authorization: Bearer '.$this->tokens[$acme->id], '-H', 'Accept: application/json', '-H', 'Content-Type: application/json', '-d', '{"name":"Changed"}']);
+        });
+        $response = $request->wait();
+
+        expect($response->errorOutput())->toBe('')
+            ->and($response->output())->toEndWith('200')
+            ->and(inTenant($acme, fn () => $workspace->fresh()->name))->toBe('Changed');
+    } finally {
+        Process::path(base_path())->timeout(90)->run(['docker', 'start', $container])->throw();
+        retry(60, fn () => Http::get(env('OCTANE_URL').'/up')->throw(), 500);
+    }
+});
+
+it('finishes an event before a worker stops, and applies it once', function () {
+    [$acme] = $this->tenants;
+    $topic = testTopic();
+    $compose = Process::path(base_path())->timeout(90)->env(['APP_DB_DATABASE' => config('database.connections.pgsql.database'), 'APP_EVENTS_TOPIC' => $topic]);
+    config(['kafka.topics.tenant_events' => $topic]);
+    deliver('usage', tenantEvent($acme, TenantEventType::WorkspaceCreated));
+    $this->token = $this->tokens[$acme->id];
+    Http::withToken($this->token)->acceptJson()->post(server($acme), ['name' => 'Second', 'slug' => 'second'])->throw();
+    $this->artisan('events:relay --stop-when-empty')->assertSuccessful();
+    $before = inTenant($acme, fn () => DB::table('tenant_usage')->value('workspaces'));
+
+    try {
+        stopWhileBlocked('keystone-consumer-usage-1', $acme, 'select 1 from tenant_usage for update', fn () => $compose->run('docker compose --profile app up -d --no-build --no-deps consumer-usage')->throw());
+
+        expect(trim(Process::run(['docker', 'inspect', '-f', '{{.State.ExitCode}}', 'keystone-consumer-usage-1'])->output()))->toBe('0');
+        $this->artisan('events:consume usage --stop-when-empty')->assertSuccessful();
+        expect(inTenant($acme, fn () => DB::table('tenant_usage')->value('workspaces')))->toBe($before + 1);
+    } finally {
+        $compose->run('docker compose --profile app rm --stop --force consumer-usage');
+        DB::connection('pgsql_relay')->table('processed_events')->delete();
+    }
 });

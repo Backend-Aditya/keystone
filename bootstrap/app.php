@@ -5,6 +5,7 @@ use App\Http\Middleware\HandleAppearance;
 use App\Http\Middleware\HandleInertiaRequests;
 use App\Http\Middleware\LimitPrincipal;
 use App\Http\Middleware\RejectUnstorableText;
+use App\Http\Middleware\UseSchemeOfAppUrl;
 use App\Modules\Identity\Http\Middleware\AuthenticatePrincipal;
 use App\Modules\Tenancy\Http\Middleware\EstablishTenantContext;
 use App\Modules\Tenancy\Http\Middleware\LimitTenant;
@@ -30,6 +31,10 @@ return Application::configure(basePath: dirname(__DIR__))
             'limit.principal' => LimitPrincipal::class,
             'limit.tenant' => LimitTenant::class,
         ]);
+
+        // The networks are in config/trustedproxy.php. A caller can forge the other headers, such as the host.
+        $middleware->trustProxies(headers: Request::HEADER_X_FORWARDED_FOR);
+        $middleware->prepend(UseSchemeOfAppUrl::class);
 
         // Route models can only be found once the tenant is known.
         $middleware->prependToPriorityList(before: SubstituteBindings::class, prepend: AuthenticatePrincipal::class);

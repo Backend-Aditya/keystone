@@ -38,6 +38,9 @@ class ConsumeEvents extends Command
             return self::FAILURE;
         }
 
+        // Fails now if the handler cannot work at all, instead of rejecting one event after another.
+        $handlers->for($consumer);
+
         // An offset is committed only after its message was handled or reached the dead letter topic.
         $telemetry->untraced(fn () => Kafka::consumer([config()->string('kafka.topics.tenant_events')], "keystone.{$consumer}")
             ->beforeConsuming(new PeriodicFlush($telemetry))

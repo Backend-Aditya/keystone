@@ -15,12 +15,6 @@ final class AuditHash
 
     public static function of(AuditEntry $entry): string
     {
-        $key = config()->string('app.audit_key');
-
-        if ($key === '') {
-            throw new RuntimeException('Set AUDIT_KEY to a secret value before using the audit log.');
-        }
-
         // Never change this list or its order: older entries would no longer match.
         $content = json_encode([
             $entry->previous_hash,
@@ -35,7 +29,17 @@ final class AuditHash
             $entry->occurred_at->utc()->format('Y-m-d\TH:i:s.u\Z'),
         ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
 
-        return hash_hmac('sha256', $content, $key);
+        return hash_hmac('sha256', $content, self::key());
+    }
+
+    /**
+     * @throws RuntimeException when no key is set
+     */
+    public static function key(): string
+    {
+        $key = config()->string('app.audit_key');
+
+        return $key === '' ? throw new RuntimeException('Set AUDIT_KEY to a secret value before using the audit log.') : $key;
     }
 
     /**

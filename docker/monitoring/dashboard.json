@@ -181,7 +181,7 @@
                         "type": "prometheus",
                         "uid": "prometheus"
                     },
-                    "expr": "max(keystone_outbox_oldest_seconds)",
+                    "expr": "max(keystone_outbox_oldest_seconds) and (time() - max(keystone_outbox_measured_at_seconds)) < 120",
                     "legendFormat": "",
                     "refId": "A"
                 }

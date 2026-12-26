@@ -46,6 +46,8 @@ class RelayEvents extends Command
                 // Before publishing, so that it also reports while Kafka is down.
                 if ($measuredAt === null || hrtime(true) / 1e9 - $measuredAt >= self::MEASURE_SECONDS) {
                     $telemetry->gauge('keystone_outbox_oldest_seconds', $relay->oldestWaitingSeconds());
+                    // The last values are sent again and again, so alerts need to know how old they are.
+                    $telemetry->gauge('keystone_outbox_measured_at_seconds', now()->getTimestamp());
                     $measuredAt = hrtime(true) / 1e9;
                 }
 

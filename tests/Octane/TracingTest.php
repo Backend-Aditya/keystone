@@ -4,6 +4,7 @@ use App\Models\User;
 use App\Modules\Tenancy\Contracts\TenantPlan;
 use App\Modules\Tenancy\Models\Tenant;
 use App\Modules\Workspaces\Models\Workspace;
+use GuzzleHttp\Cookie\CookieJar;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
@@ -135,6 +136,12 @@ it('sends no secret', function () {
     callApi("/reset-password/{$reset}?email=ada%40example.com");
     callApi('/login?code=s3cret-code&state=s3cret-state');
     callApi("/api/v1/tenants/{$this->tenant->id}/workspaces?filter=s3cret-filter");
+    $browser = Http::withOptions(['cookies' => new CookieJar])->withoutRedirecting()->timeout(20);
+    $browser->get(env('OCTANE_URL').'/login');
+    $xsrf = collect($browser->get(env('OCTANE_URL').'/login')->cookies()->toArray())->firstWhere('Name', 'XSRF-TOKEN')['Value'];
+    $login = $browser->withHeaders(['X-XSRF-TOKEN' => urldecode($xsrf)])->post(env('OCTANE_URL').'/login', ['email' => $this->user->email, 'password' => 'password']);
+    expect($login->header('Location'))->toEndWith('/dashboard');
+    retry(20, fn () => throw_unless(str_contains(receivedText(), 'POST'), 'The login is missing.'), 250);
     requestSpans(3);
     $sent = stripslashes(urldecode(receivedText()));
 
@@ -142,6 +149,8 @@ it('sends no secret', function () {
         ->not->toContain($reset)
         ->not->toContain('ada@example.com')
         ->not->toContain('s3cret')
+        // The key of the login limiter.
+        ->not->toMatch('/\|\d+\.\d+\.\d+\.\d+/')
         ->not->toContain($this->token)
         ->not->toContain($this->user->email);
 });

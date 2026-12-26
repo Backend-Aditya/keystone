@@ -164,3 +164,23 @@ it('reports how long the oldest event waits, even while Kafka is down', function
 
     expect($gauges()['keystone_outbox_oldest_seconds'])->toEqual(0);
 });
+
+it('does not look healthy while it cannot read the outbox', function () {
+    $gauges = recordGauges();
+    $this->artisan('events:relay --stop-when-empty')->assertSuccessful();
+    $measuredAt = $gauges()['keystone_outbox_measured_at_seconds'];
+
+    $this->travel(5)->minutes();
+    $port = config('database.connections.pgsql_relay.port');
+    config(['database.connections.pgsql_relay.port' => 1]);
+    DB::purge('pgsql_relay');
+    expect(fn () => $this->artisan('events:relay --stop-when-empty')->run())->toThrow(PDOException::class);
+    $afterFailure = $gauges()['keystone_outbox_measured_at_seconds'] ?? $measuredAt;
+
+    config(['database.connections.pgsql_relay.port' => $port]);
+    DB::purge('pgsql_relay');
+    $this->artisan('events:relay --stop-when-empty')->assertSuccessful();
+
+    expect($afterFailure)->toBe($measuredAt)
+        ->and($gauges()['keystone_outbox_measured_at_seconds'] - $measuredAt)->toBeGreaterThanOrEqual(300);
+});

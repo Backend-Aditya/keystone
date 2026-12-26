@@ -83,12 +83,15 @@ groups:
                 description: 'The oldest event has waited {{ $value | humanizeDuration }}. Check the relay and Kafka.'
           - alert: RelayMissing
             # Plain absent() would still see the last value for five minutes.
-            expr: absent_over_time(keystone_outbox_oldest_seconds[2m])
+            # The second part: it runs, but cannot read the outbox and repeats its last values.
+            expr: |-
+                absent_over_time(keystone_outbox_oldest_seconds[2m])
+                or (time() - max(keystone_outbox_measured_at_seconds)) > 120
             for: 3m
             labels: { severity: critical }
             annotations:
                 summary: The relay does not report
-                description: It is stopped, or cannot reach the collector.
+                description: It is stopped, or cannot reach the database or the collector.
           # A consumer that has never committed has no offset, and is not seen here.
           - record: consumer:lag:events
             expr: |-

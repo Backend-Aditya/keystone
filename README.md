@@ -64,6 +64,14 @@ docker compose up -d --wait
 
 Then copy the `DB_REPLICA_*` lines from `.env.example` to your `.env`.
 
+### Upgrading from milestone 4
+
+Migrate **before** you start the new version, because every change now saves a trace id with its event:
+
+```bash
+php artisan migrate --database=pgsql_owner
+```
+
 ### Running the production image
 
 ```bash
@@ -155,14 +163,14 @@ Over 30 days, health checks not counted:
 
 They appear on the dashboard and in Grafana's alert list. No messages are sent yet.
 
-| Alert                                    | Meaning                                       | Do first                                                         |
-| ---------------------------------------- | --------------------------------------------- | ---------------------------------------------------------------- |
-| `ApiErrorsBurnFast`, `ApiErrorsBurnSlow` | Errors would use up the 30 days' budget early | Open a failed trace in Tempo                                     |
-| `ApiSlownessBurnFast`, `…BurnSlow`       | The same for slow requests                    | Compare the spans of a slow trace; check the databases           |
-| `EventsNotPublished`                     | An event has waited over two minutes          | Check Kafka, then the relay's log                                |
-| `RelayMissing`                           | The relay has not reported for five minutes   | `docker compose --profile app up -d relay`                       |
-| `ConsumerBehind`                         | Over 1,000 events wait for one consumer       | Check that consumer's log                                        |
-| `EventRejected`                          | A consumer could not apply an event           | Fix the cause, then run `php artisan events:replay-dead-letters` |
+| Alert                                    | Meaning                                            | Do first                                                         |
+| ---------------------------------------- | -------------------------------------------------- | ---------------------------------------------------------------- |
+| `ApiErrorsBurnFast`, `ApiErrorsBurnSlow` | Errors would use up the 30 days' budget early      | Open a failed trace in Tempo                                     |
+| `ApiSlownessBurnFast`, `…BurnSlow`       | The same for slow requests                         | Compare the spans of a slow trace; check the databases           |
+| `EventsNotPublished`                     | An event has waited over two minutes               | Check Kafka, then the relay's log                                |
+| `RelayMissing`                           | The relay is stopped, or cannot reach its database | `docker compose --profile app up -d relay`                       |
+| `ConsumerBehind`                         | Over 1,000 events wait for one consumer            | Check that consumer's log                                        |
+| `EventRejected`                          | A consumer could not apply an event                | Fix the cause, then run `php artisan events:replay-dead-letters` |
 
 The rules are in `docker/monitoring/rules.yaml`. `docker/monitoring/test.sh` tests them.
 

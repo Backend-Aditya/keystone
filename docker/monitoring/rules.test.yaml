@@ -157,3 +157,20 @@ tests:
           - expr: ALERTS{alertname="EventRejected"}
             eval_time: 45m
             exp_samples: []
+
+    - name: the relay runs, but cannot read the outbox, so its last values are sent again and again
+      interval: 1m
+      input_series:
+          - series: keystone_outbox_oldest_seconds
+            values: '0x30'
+          - series: keystone_outbox_measured_at_seconds
+            values: '0 60 120 180 240 300 300x20'
+      promql_expr_test:
+          - expr: ALERTS{alertname="RelayMissing"}
+            eval_time: 6m
+            exp_samples: []
+          - expr: ALERTS{alertname="RelayMissing", alertstate="firing"}
+            eval_time: 12m
+            exp_samples:
+                - labels: 'ALERTS{alertname="RelayMissing", alertstate="firing", severity="critical"}'
+                  value: 1
